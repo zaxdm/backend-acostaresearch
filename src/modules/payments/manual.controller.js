@@ -90,7 +90,11 @@ const manualController = {
   }),
 
   historial: asyncHandler(async (req, res) => {
-    const payments = await manualService.historial({ pais: req.alcance.filtro });
+    // `?q=` busca en todo el historial, no solo en los últimos doscientos. Con
+    // menos de tres letras casaría con media base: se trata como sin búsqueda.
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 120) : '';
+    const busca = q.length >= 3 ? q : undefined;
+    const payments = await manualService.historial({ pais: req.alcance.filtro, busca });
     return ok(res, { payments });
   }),
 

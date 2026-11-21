@@ -429,14 +429,26 @@ const paymentRepository = {
    * Entran también los que nunca llegaron a comprobante —PENDING sin captura,
    * CANCELLED— porque un pago de Yape que se quedó a medias es justo lo que se
    * busca cuando alguien escribe «pagué y no me llegó nada».
+   *
+   * Con `busca`, solo los de ese comprador o ese nº de operación, por antiguos
+   * que sean: la tanda normal son los últimos doscientos y una venta de hace
+   * dos meses ya no entraba, así que el buscador de Accesos decía «nada».
    */
-  listReviewed({ provider, limit = 200, pais } = {}) {
+  listReviewed({ provider, limit = 200, pais, busca } = {}) {
     return prisma.payment.findMany({
       // Uno o varios: el historial junta Yape y Western Union.
       where: {
         provider: Array.isArray(provider) ? { in: provider } : provider,
         status: { not: 'IN_REVIEW' },
         ...deLaBandeja(pais),
+        ...(busca && {
+          OR: [
+            { user: { email: { contains: busca } } },
+            { user: { firstName: { contains: busca } } },
+            { user: { lastName: { contains: busca } } },
+            { operationCode: { contains: busca } },
+          ],
+        }),
       },
       select: {
         ...paymentSelect,

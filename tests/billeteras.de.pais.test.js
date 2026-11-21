@@ -209,6 +209,23 @@ test('al dueño le llegan los de Yape; los de un país, solo si cambia de país'
   assert.deepEqual(donde().billetera, { pais: 'EC' });
 });
 
+test('buscar en el historial mira toda la base, sin salirse del país', async () => {
+  // Una venta de hace dos meses ya no está entre los últimos doscientos: el
+  // buscador de Accesos la pide por el correo y tiene que llegar.
+  assert.equal(await pedir(ADMIN, 'GET', '/payments/manual/history?q=wilmer%40gmail.com'), 200);
+  assert.equal(donde().billeteraId, null);
+  assert.ok(donde().OR.some((o) => o.user?.email?.contains === 'wilmer@gmail.com'));
+  assert.ok(donde().OR.some((o) => o.operationCode?.contains === 'wilmer@gmail.com'));
+
+  await pedir(DE_ECUADOR, 'GET', '/payments/manual/history?q=wilmer');
+  assert.deepEqual(donde().billetera, { pais: 'EC' });
+  assert.ok(Array.isArray(donde().OR));
+
+  // Dos letras casarían con media base: se trata como sin búsqueda.
+  await pedir(ADMIN, 'GET', '/payments/manual/history?q=wi');
+  assert.equal('OR' in donde(), false);
+});
+
 test('el de Ecuador no ve, no aprueba ni rechaza un Yape ni lo de otro país', async () => {
   filas = {}; // la búsqueda «¿es de mi bandeja?» no encuentra nada
   for (const [metodo, ruta, cuerpo] of [

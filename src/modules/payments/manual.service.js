@@ -763,8 +763,8 @@ const manualService = {
    * de nada a quien mira el panel. Se cambia por un booleano, que es la única
    * pregunta que hace la pantalla: ¿hay imagen que abrir?
    */
-  async historial({ limit, pais } = {}) {
-    const pagos = await paymentRepository.listReviewed({ provider: PROVEEDORES, limit, pais });
+  async historial({ limit, pais, busca } = {}) {
+    const pagos = await paymentRepository.listReviewed({ provider: PROVEEDORES, limit, pais, busca });
 
     return pagos.map(({ proofPath, ...pago }) => ({ ...pago, tieneComprobante: Boolean(proofPath) }));
   },

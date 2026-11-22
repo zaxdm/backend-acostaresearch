@@ -344,6 +344,8 @@ test('redactar mantiene sus parámetros y su obligatorio', () => {
     'paso',
     'referencia',
     'sesion',
+    // 22-nov-2026: una licencia, un tema (ver `licensing/license.tema`).
+    'tema',
   ]);
 });
 

@@ -1041,6 +1041,15 @@ const ESQUEMA_REDACTAR = fromJsonSchema({
         'y repite el mismo en todas las llamadas del mismo hilo, para no empezar de cero. ' +
         'Usa uno distinto para cada conversación nueva.',
     },
+    tema: {
+      type: 'string',
+      maxLength: 500,
+      description:
+        'De qué trata la investigación de ESTA conversación: su título o sus variables, en ' +
+        'palabras del tesista. MÁNDALO SIEMPRE, salvo en la fase del tema (la primera), donde ' +
+        'todavía se está eligiendo. El método es para una sola investigación: el servidor lo ' +
+        'compara con el tema guardado.',
+    },
   },
   required: ['capitulo', 'mensaje'],
   additionalProperties: false,

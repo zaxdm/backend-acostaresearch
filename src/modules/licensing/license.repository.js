@@ -292,6 +292,10 @@ const licenseRepository = {
             email: true,
             status: true,
             firstName: true,
+            // Para la regla de «una licencia, un tema» (`license.tema`): no se
+            // aplica al administrador ni a las licencias que emite AcostaIA.
+            role: true,
+            acostaiaId: true,
             // Si es un conector de prueba, el enlace del que salió: apagarlo,
             // o que pase su hora de fin, tiene que cortar este token en la
             // llamada siguiente.

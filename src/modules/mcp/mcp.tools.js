@@ -12,6 +12,8 @@ const prisma = require('../../lib/prisma');
 const referenceService = require('../references/reference.service');
 const propiasService = require('../references/propias.service');
 const projectService = require('../projects/project.service');
+const projectRepository = require('../projects/project.repository');
+const temaAtado = require('../licensing/license.tema');
 const verificacion = require('../projects/project.verificacion');
 const libroXlsx = require('../projects/project.libro');
 const documentoService = require('../projects/documento.service');
@@ -768,6 +770,68 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
     );
   }
 
+  /**
+   * Una licencia, un tema (22-nov-2026). Ver `licensing/license.tema`.
+   *
+   * Devuelven el texto para Claude cuando NO se entrega, o null. Si la
+   * comprobación falla, se entrega: un fallo nuestro no puede dejar sin método
+   * a quien pagó.
+   */
+  const CON_TEMA_ATADO = temaAtado.aplica(licencia);
+
+  /** La fase del tema de este producto (la primera fase del catálogo). */
+  async function claveDeLaFaseDelTema() {
+    const catalogo = await skillService.listCatalog(licencia.productCode);
+    return catalogo.find((s) => !projectService.esApoyo(s.displayName))?.code ?? null;
+  }
+
+  async function frenoDeTema(skillCode, tema) {
+    if (!CON_TEMA_ATADO) return null;
+    try {
+      if (skillCode === (await claveDeLaFaseDelTema())) return null;
+      const proyecto = await projectRepository.buscar(licencia.user.id, licencia.productCode);
+      const freno = await temaAtado.revisarEntrega({ licencia, proyecto, tema, obra: SU_OBRA });
+      return freno?.texto ?? null;
+    } catch (error) {
+      logger.error({ err: error, licenseId: licencia.id }, 'No se pudo comprobar el tema');
+      return null;
+    }
+  }
+
+  /** ¿El Word subido es de otro tema? Solo se mira si hay tema guardado. */
+  async function frenoDeDocumento() {
+    if (!CON_TEMA_ATADO) return null;
+    try {
+      const proyecto = await projectRepository.buscar(licencia.user.id, licencia.productCode);
+      if (!proyecto?.tema) return null;
+      const doc = await documentoService.textoParaElTema(licencia.user.id, licencia.productCode);
+      if (!doc) return null;
+      const freno = await temaAtado.revisarDocumento({
+        licencia,
+        proyecto,
+        textoDocumento: doc.texto,
+        nombre: doc.nombre,
+        obra: SU_OBRA,
+      });
+      return freno?.texto ?? null;
+    } catch (error) {
+      logger.error({ err: error, licenseId: licencia.id }, 'No se pudo comprobar el tema del documento');
+      return null;
+    }
+  }
+
+  /** Lo que se antepone al leer su Word cuando aún no hay tema guardado. */
+  async function avisoDeTemaPorGuardar() {
+    if (!CON_TEMA_ATADO) return '';
+    const proyecto = await projectRepository.buscar(licencia.user.id, licencia.productCode).catch(() => null);
+    if (proyecto?.tema) return '';
+    return (
+      `${SU_OBRA[0].toUpperCase()}${SU_OBRA.slice(1)} TODAVÍA NO TIENE TEMA GUARDADO, y sin él no se le ` +
+      'entregan las fases del método. Toma el título de este documento y guárdalo con "guardar_avance" ' +
+      `("tema"); si el documento no lo trae, pregúntaselo una sola vez.${N}${N}`
+    );
+  }
+
   if (CON_VARIAS) {
     server.registerTool(
       'elegir_proyecto',
@@ -994,6 +1058,27 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         }
       }
 
+      // Una licencia, un tema (22-nov-2026): con trabajo guardado, el tema no se
+      // cambia por otro distinto desde aquí. Lo demás de la llamada sí se guarda.
+      let temaRechazado = null;
+      if (entrada.tema && CON_TEMA_ATADO) {
+        try {
+          const freno = await temaAtado.revisarCambioDeTema({
+            licencia,
+            proyecto: await projectRepository.buscar(licencia.user.id, licencia.productCode),
+            temaNuevo: entrada.tema,
+            faseDelTema: await claveDeLaFaseDelTema(),
+            obra: SU_OBRA,
+          });
+          if (freno) {
+            temaRechazado = freno.texto;
+            entrada = { ...entrada, tema: undefined };
+          }
+        } catch (error) {
+          logger.error({ err: error, licenseId: licencia.id }, 'No se pudo comprobar el cambio de tema');
+        }
+      }
+
       try {
         const { etapa, camposGuardados } = await projectService.guardarAvance({
           userId: licencia.user.id,
@@ -1023,11 +1108,13 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         // campo con otro nombre, así lo ve en vez de dar por hecho que entró.
         if (camposGuardados?.length > 0) guardado.push(camposGuardados.join(', '));
 
-        return texto(
+        const respuesta =
           guardado.length > 0
             ? `Guardado: ${guardado.join(', ')}. Estará aquí la próxima vez que abra una conversación.`
-            : 'No mandaste nada que guardar.',
-        );
+            : temaRechazado
+              ? ''
+              : 'No mandaste nada que guardar.';
+        return texto(temaRechazado ? `${temaRechazado}${respuesta ? `${N}${N}${respuesta}` : ''}` : respuesta);
       } catch (error) {
         // Un fallo al guardar no puede parecer un éxito: el asistente daría por
         // recordado algo que se perdió, y nadie lo sabría hasta semanas después.
@@ -1389,6 +1476,9 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
           reporte === 'todo' && capitulo
             ? null
             : await documentoService.ver(userId, productCode, { soloMarcados: true, reporte });
+        // Una licencia, un tema (22-nov-2026): el Word de otro tema no se trabaja.
+        const delOtroTema = enWord ? await frenoDeDocumento() : null;
+        if (delOtroTema) return texto(delOtroTema);
         if (reporte === 'rojo') {
           if (!enWord) {
             return texto(
@@ -2111,7 +2201,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         'qué le pide, en "listar_capitulos".',
       inputSchema: ESQUEMA_REDACTAR,
     },
-    async ({ capitulo, mensaje, sesion, referencia, paso }) => {
+    async ({ capitulo, mensaje, sesion, referencia, paso, tema }) => {
       const inicio = Date.now();
 
       // ── 1. Filtro de intención ───────────────────────────────────────────
@@ -2174,6 +2264,16 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
           kind: motivo,
           durationMs: Date.now() - inicio,
         });
+
+      // ── 1b. Una licencia, un tema (22-nov-2026) ──────────────────────────
+      // Sin tema guardado, o con una conversación de otro tema, no se entrega
+      // nada salvo la fase del tema. Antes del cupo: lo que no se da no se cobra.
+      // El porqué y la comparación, en `licensing/license.tema`.
+      const freno = await frenoDeTema(skill.code, tema);
+      if (freno) {
+        await anotarSinCobrar('NORMAL');
+        return texto(freno);
+      }
 
       // ── 2. Licencias de entrega: el método viaja, no se ejecuta ──────────
       //
@@ -4024,7 +4124,12 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
       await licenseService.recordUsage({ licenseId: licencia.id, tool: 'ver_mi_documento' });
 
       const leido = await documentoService.ver(licencia.user.id, licencia.productCode, { desde, soloMarcados });
-      if (leido && soloMarcados) return texto(respuestaMarcados(leido));
+      // Una licencia, un tema (22-nov-2026): el Word de otro tema no se trabaja, y
+      // sin tema guardado el título se toma de aquí. Solo en la primera tanda.
+      const delOtroTema = leido && !desde ? await frenoDeDocumento() : null;
+      if (delOtroTema) return texto(delOtroTema);
+      const temaPorGuardar = leido && !desde ? await avisoDeTemaPorGuardar() : '';
+      if (leido && soloMarcados) return texto(temaPorGuardar + respuestaMarcados(leido));
       if (!leido) {
         /**
          * Sin documento subido, pero con capítulos guardados, el texto que quiere
@@ -4077,6 +4182,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
           : `No hay párrafos desde el ¶${desde}: el documento va del ¶${leido.primero} al ¶${leido.ultimo}.`;
 
       return texto(
+        temaPorGuardar +
         pregunta +
         `Documento: «${leido.nombre}» · ${leido.total} párrafos con texto (¶${leido.primero} a ` +
           `¶${leido.ultimo}) · ${leido.citados} ya citados · ${leido.humanizados} humanizados.${N}` +

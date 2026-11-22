@@ -110,6 +110,20 @@ async function cargar(userId, productCode) {
 }
 
 /**
+ * El texto del Word subido, para ver si es del tema de la licencia
+ * (`licensing/license.tema`, 22-nov-2026). Null si no hay documento.
+ */
+async function textoParaElTema(userId, productCode) {
+  const cargado = await cargar(userId, productCode);
+  if (!cargado) return null;
+  const ficha = await almacen.leerFichaDeDocumento(cargado.proyecto.id).catch(() => null);
+  return {
+    texto: documento.leer(cargado.buffer).map((p) => p.texto).join('\n'),
+    nombre: ficha?.nombre ?? 'su documento',
+  };
+}
+
+/**
  * Guarda el Word que subió.
  *
  * Si ya había uno citado, las citas se pasan al nuevo por el texto de cada
@@ -868,6 +882,7 @@ module.exports = {
   quitar,
   fichaDelPanel,
   fichaDe,
+  textoParaElTema,
   ver,
   citar,
   humanizar,

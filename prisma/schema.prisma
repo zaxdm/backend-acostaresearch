@@ -1262,6 +1262,9 @@ enum AlertKind {
   SESIONES_SOLAPADAS
   CONSULTAS_INCOHERENTES
   EXTRACCION
+  /// La licencia de una sola investigación pidió el método para otro tema
+  /// (ver `licensing/license.tema`). Solo avisa: nunca revoca.
+  OTRO_TEMA
 }
 
 enum AlertLevel {

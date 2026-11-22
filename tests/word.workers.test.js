@@ -19,7 +19,9 @@ const reescritura = require('../src/modules/projects/project.reescritura');
 const zoteroCampos = require('../src/modules/projects/project.zotero-campos');
 const mendeleyCampos = require('../src/modules/projects/project.mendeley-campos');
 const { instalar } = require('./fixtures/word.entropia');
-const { proyecto, docx } = require('./fixtures/word.datos');
+const { proyecto, docx, FUENTES } = require('./fixtures/word.datos');
+const normas = require('../src/modules/projects/project.normas');
+const informeWord = require('../src/modules/r/r.informe');
 
 const parte = (buffer, nombre) => new AdmZip(buffer).getEntry(nombre)?.getData().toString('utf8');
 
@@ -203,6 +205,64 @@ test('el respaldo APA y las fuentes perdidas conservan el Word cuando falla el e
   assert.deepEqual(worker.perdidas, ['ARFFFFFFFF']);
   assert.equal(worker.normaError.message, datos.recursos.error);
   assert.match(parte(worker.buffer, 'word/document.xml'), /CITA SIN LOCALIZAR/);
+});
+
+/** El `rService.armarWord` de antes, entero en el hilo principal. */
+async function informeAnterior({ titulo, tema, texto, fuentes, norma, idioma, figuras }) {
+  const porClave = new Map(fuentes.map((f) => [f.ref, f]));
+  let resuelto;
+  try {
+    const r = csl.renderizar({ norma, idioma, capitulos: [{ titulo: titulo || 'Informe', texto }], porClave });
+    resuelto = { texto: r.textos[0], citas: r.citas, referencias: r.bibliografia ?? [], perdidas: r.perdidas, norma: r.norma };
+  } catch {
+    const r = citas.resolver(texto, porClave);
+    resuelto = {
+      texto: r.texto, citas: null, referencias: citas.bibliografiaConCursivas([...r.usadas.values()]),
+      perdidas: r.perdidas, norma: normas.normaDe('apa'),
+    };
+  }
+  const buffer = await informeWord.armar({
+    titulo, tema, texto: resuelto.texto, citas: resuelto.citas, referencias: resuelto.referencias, figuras,
+  });
+  return { buffer, resuelto };
+}
+
+test('informe de R y Ficha del artículo: el worker da el mismo Word que el hilo principal', async (t) => {
+  const pool = crearPoolWord({ archivoWorker: path.join(__dirname, 'fixtures/word.worker-determinista.js'), workers: 1 });
+  t.after(() => pool.cerrar());
+  const texto =
+    'La intención predice la conducta [AR11111111].\n\n[AR22222222:n] proponen seis fases.\n\n' +
+    '**Figura 1**\n*Distribución*\n[Insertar aquí la Figura 1: histograma.png]\n*Nota.* Elaboración propia.\n\n' +
+    'Una fuente perdida [ARFFFFFFFF].';
+  const figuras = new Map([['histograma.png', PNG.sync.write(new PNG({ width: 20, height: 10 }))]]);
+  for (const norma of ['apa', 'ieee', 'chicago-notes-bibliography', 'nature']) {
+    await t.test(norma, async () => {
+      const datos = {
+        titulo: 'Ficha del artículo', tema: 'Un tema', texto, fuentes: FUENTES,
+        norma, idioma: 'es-ES', recursos: normas.recursosDe(norma), figuras,
+      };
+      const anterior = await conEntropiaFija(() => informeAnterior(datos));
+      const worker = await pool.ejecutar('informe', structuredClone(datos));
+      compararPartes(anterior.buffer, worker.buffer);
+      assert.deepEqual(worker.resuelto.perdidas, anterior.resuelto.perdidas);
+      assert.deepEqual(worker.resuelto.norma, anterior.resuelto.norma);
+      assert.deepEqual(worker.resuelto.referencias, anterior.resuelto.referencias);
+      assert.equal(worker.normaError, undefined);
+      assert.deepEqual(worker.resuelto.perdidas, ['ARFFFFFFFF']);
+      assert.match(parte(worker.buffer, 'word/document.xml'), /<w:drawing>/);
+    });
+  }
+  await t.test('la norma falla: APA de respaldo y el error vuelve para anotarlo', async () => {
+    const datos = {
+      titulo: 'Informe', tema: 'Un tema', texto, fuentes: FUENTES, norma: 'ieee', idioma: 'es-ES',
+      recursos: { error: 'No se pudo leer el estilo CSL de prueba' }, figuras: new Map(),
+    };
+    const worker = await pool.ejecutar('informe', datos);
+    assert.equal(worker.resuelto.norma.id, 'apa');
+    assert.equal(worker.normaError.message, datos.recursos.error);
+    assert.deepEqual(worker.resuelto.perdidas, ['ARFFFFFFFF']);
+    assert.match(parte(worker.buffer, 'word/document.xml'), /CITA SIN LOCALIZAR/);
+  });
 });
 
 test('400 citas y 60 fuentes: el retraso máximo del event loop con worker es menor de 200 ms', { timeout: 120_000 }, async (t) => {

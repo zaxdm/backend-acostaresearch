@@ -19,7 +19,7 @@ const projectRepository = require('../projects/project.repository');
 const projectService = require('../projects/project.service');
 const referenceService = require('../references/reference.service');
 const citas = require('../projects/project.citas');
-const csl = require('../projects/project.csl');
+const wordPool = require('../../lib/wordPool');
 const cifras = require('../projects/project.cifras');
 const normas = require('../projects/project.normas');
 const formato = require('./r.formato');
@@ -654,44 +654,33 @@ function textoParaCifras(texto) {
 async function armarWord({ userId, proyecto, titulo, texto: cuerpo, norma, figuras }) {
   const claves = citas.clavesDe(cuerpo);
   const fuentes = claves.length > 0 ? await referenceService.porClaves(claves, userId) : [];
-  const porClave = new Map(fuentes.map((f) => [f.ref, f]));
   const idNorma = norma || proyecto.estiloCitas;
 
-  let resuelto;
+  // Citeproc y el ZIP van en el pool de Word, fuera del hilo principal: la
+  // Ficha del artículo lo dejaba 2,5 s sin atender a nadie (21-nov-2026). Los
+  // estilos se leen aquí, porque el worker no lee archivos.
+  let recursos;
   try {
-    const r = csl.renderizar({
-      norma: idNorma,
-      idioma: proyecto.idiomaCitas,
-      capitulos: [{ titulo: titulo || 'Informe', texto: cuerpo }],
-      porClave,
-    });
-    resuelto = {
-      texto: r.textos[0],
-      citas: r.citas,
-      referencias: r.bibliografia ?? [],
-      perdidas: r.perdidas,
-      norma: r.norma,
-    };
+    recursos = normas.recursosDe(idNorma);
   } catch (error) {
-    logger.error({ err: error, userId, norma: idNorma }, 'Informe: la norma falló, sale en APA');
-    const r = citas.resolver(cuerpo, porClave);
-    resuelto = {
-      texto: r.texto,
-      citas: null,
-      referencias: citas.bibliografiaConCursivas([...r.usadas.values()]),
-      perdidas: r.perdidas,
-      norma: normas.normaDe('apa'),
-    };
+    recursos = { error: error.message };
   }
-
-  const buffer = await informeWord.armar({
+  const { buffer, resuelto, normaError } = await wordPool.ejecutar('informe', {
     titulo,
     tema: proyecto.tema,
-    texto: resuelto.texto,
-    citas: resuelto.citas,
-    referencias: resuelto.referencias,
+    texto: cuerpo,
+    fuentes,
+    norma: idNorma,
+    idioma: proyecto.idiomaCitas,
+    recursos,
     figuras,
   });
+  if (normaError) {
+    logger.error(
+      { err: Object.assign(new Error(normaError.message), normaError), userId, norma: idNorma },
+      'Informe: la norma falló, sale en APA',
+    );
+  }
   return { buffer, resuelto };
 }
 

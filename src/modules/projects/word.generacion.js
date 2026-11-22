@@ -10,6 +10,8 @@ const reescritura = require('./project.reescritura');
 const citas = require('./project.citas');
 const csl = require('./project.csl');
 const mendeleyCampos = require('./project.mendeley-campos');
+const normas = require('./project.normas');
+const informeWord = require('../r/r.informe');
 const contarMarcas = (texto) => [...String(texto).matchAll(citas.MARCA)].length;
 const contarFaltas = (texto) => String(texto).match(documento.FALTA)?.length ?? 0;
 
@@ -157,9 +159,63 @@ function armarSubido({ buffer, citados, reescritos, fuentes, estiloCitas, idioma
   return { ...hecho, humanizados, tieneCitas };
 }
 
+/**
+ * El Word de un informe de R, de la Ficha del artículo o del capítulo
+ * cualitativo (`rService.armarWord`): citas en la norma, o el APA de respaldo
+ * si la norma falla, y maquetado con `r.informe`.
+ */
+async function armarInforme({ titulo, tema, texto, fuentes, norma, idioma, recursos, figuras }) {
+  const porClave = new Map(fuentes.map((f) => [f.ref, f]));
+  let resuelto;
+  let normaError;
+  try {
+    if (recursos?.error) throw new Error(recursos.error);
+    const r = csl.renderizar({
+      norma,
+      idioma,
+      capitulos: [{ titulo: titulo || 'Informe', texto }],
+      porClave,
+      recursos,
+    });
+    resuelto = {
+      texto: r.textos[0],
+      citas: r.citas,
+      referencias: r.bibliografia ?? [],
+      perdidas: r.perdidas,
+      norma: r.norma,
+    };
+  } catch (error) {
+    normaError = { name: error.name, message: error.message, stack: error.stack };
+    const r = citas.resolver(texto, porClave);
+    resuelto = {
+      texto: r.texto,
+      citas: null,
+      referencias: citas.bibliografiaConCursivas([...r.usadas.values()]),
+      perdidas: r.perdidas,
+      norma: normas.normaDe('apa'),
+    };
+  }
+
+  const buffer = await informeWord.armar({
+    titulo,
+    tema,
+    texto: resuelto.texto,
+    citas: resuelto.citas,
+    referencias: resuelto.referencias,
+    figuras,
+  });
+  // El texto y las citas ya están dentro del Word: no hace falta devolverlos.
+  return {
+    buffer,
+    resuelto: { referencias: resuelto.referencias, perdidas: resuelto.perdidas, norma: resuelto.norma },
+    ...(normaError ? { normaError } : {}),
+  };
+}
+
 async function armarDirecto(tipo, datos) {
   datos = restaurarBuffers(datos);
   if (tipo === 'documento') return armarSubido(datos);
+  if (tipo === 'informe') return armarInforme(datos);
   if (tipo !== 'proyecto') throw new Error('Tipo de Word desconocido: ' + tipo);
   let armado;
   let normaError;
@@ -174,4 +230,4 @@ async function armarDirecto(tipo, datos) {
     ...(normaError ? { normaError } : {}) };
 }
 
-module.exports = { armarDirecto, armarEnLaNorma, armarSubido, partirCitado };
+module.exports = { armarDirecto, armarEnLaNorma, armarSubido, armarInforme, partirCitado };

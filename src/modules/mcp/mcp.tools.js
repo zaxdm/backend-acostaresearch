@@ -682,7 +682,8 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
   server.registerTool(
     'mi_proyecto',
     {
-      title: 'Por dónde va su tesis',
+      // El autor de un libro veía «su tesis» en cada llamada (prueba del 23-nov).
+      title: perfil.modalidad === 'libro' ? 'Por dónde va su libro' : 'Por dónde va su tesis',
       description:
         'El panorama del proyecto del tesista: su tema, su universidad, en qué punto está ' +
         'cada capítulo y cuál le toca. LLÁMALA AL EMPEZAR CUALQUIER CONVERSACIÓN NUEVA, ' +

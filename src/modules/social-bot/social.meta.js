@@ -228,7 +228,7 @@ async function comentariosRecientes({ token, version = 'v25.0', facebookPageId, 
   const pagina = cadena(facebookPageId);
   if (!token || !/^\d+$/.test(pagina) || !/^v\d+\.\d+$/.test(version)) return [];
   const campos = 'id,comments.order(reverse_chronological).limit(25){id,message,created_time,can_reply_privately,from}';
-  const response = await fetchImpl(`${GRAPH}/${version}/${pagina}/posts?fields=${encodeURIComponent(campos)}&limit=10`, {
+  const response = await fetchImpl(`${GRAPH}/${version}/${pagina}/posts?fields=${encodeURIComponent(campos)}&limit=25`, {
     headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(timeoutMs),
   });
   const body = await response.json().catch(() => ({}));

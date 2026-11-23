@@ -254,4 +254,61 @@ async function comentariosRecientes({ token, version = 'v25.0', facebookPageId, 
   return eventos;
 }
 
-module.exports = { firmaValida, extraerEventos, enviar, publicacion, comentariosRecientes, MetaError, MAX_TEXT, ventanaAbierta };
+/**
+ * Mensajes recientes de Messenger, leídos por la API. Con acceso estándar Meta tampoco manda el
+ * webhook `messages` de quien no tiene rol en la app. Devuelve los mismos eventos que el webhook
+ * (clave = `mid`), así que si un día llegan los dos el mensaje se atiende una sola vez.
+ * - Del cliente: solo los que van después de la última palabra de la página (si ya se le contestó, nada).
+ * - De la página: como eco, solo los de los últimos `ecoMs` (alguien del equipo escribiendo desde Meta
+ *   pausa al bot, como con el webhook; los envíos del propio bot se reconocen por su ID). La respuesta
+ *   privada a un comentario y la nota automática que Meta pone con ella no cuentan como equipo: el texto
+ *   de esa respuesta va en `previo`, para que el bot sepa qué se le dijo.
+ */
+async function mensajesRecientes({ token, version = 'v25.0', facebookPageId, desde, ahora = Date.now(), ecoMs = 600000, fetchImpl = fetch, timeoutMs = 10000 } = {}) {
+  const pagina = cadena(facebookPageId);
+  if (!token || !/^\d+$/.test(pagina) || !/^v\d+\.\d+$/.test(version)) return [];
+  const campos = 'updated_time,participants,messages.limit(10){id,message,from,created_time,tags}';
+  const response = await fetchImpl(`${GRAPH}/${version}/${pagina}/conversations?platform=messenger&fields=${encodeURIComponent(campos)}&limit=25`, {
+    headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(timeoutMs),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new MetaError(body?.error?.message || 'Meta no devolvió los mensajes.', { status: response.status, code: body?.error?.code ?? null });
+  const limite = desde instanceof Date ? desde.getTime() : 0;
+  const momento = (valor) => new Date(cadena(valor).replace(/([+-]\d{2})(\d{2})$/, '$1:$2')).getTime();
+  const etiquetas = (m) => lista(m?.tags?.data).map((x) => cadena(x?.name));
+  const eventos = [];
+  for (const conv of lista(body?.data)) {
+    if (!(momento(conv?.updated_time) >= limite)) continue;
+    const contacto = lista(conv?.participants?.data).map((p) => cadena(p?.id)).find((id) => id && id !== pagina);
+    if (!contacto) continue;
+    const mensajes = lista(conv?.messages?.data)
+      .map((m) => ({ m, at: momento(m?.created_time), propio: cadena(m?.from?.id) === pagina }))
+      .filter((x) => cadena(x.m?.id) && Number.isFinite(x.at))
+      .sort((a, b) => b.at - a.at);
+    const privadas = mensajes.filter((x) => x.propio && etiquetas(x.m).includes('source:pages:private_reply'));
+    // La nota «Estás respondiendo el comentario…» sale en el mismo segundo que la respuesta privada.
+    const delComentario = (x) => privadas.some((p) => Math.abs(p.at - x.at) < 5000);
+    const previo = cadena(privadas[0]?.m?.message).trim();
+    const delCliente = [];
+    for (const x of mensajes) {
+      if (x.propio) {
+        if (delComentario(x)) break;
+        if (ahora - x.at <= ecoMs) eventos.push({ canal: 'facebook', cuenta: pagina, contacto, evento: cadena(x.m.id), texto: cadena(x.m.message).trim(), nombre: '', tipo: 'privado', eco: true, timestamp: new Date(x.at).toISOString() });
+        else break;
+        continue;
+      }
+      if (eventos.some((e) => e.contacto === contacto && e.eco)) break; // el cliente escribió antes de que el equipo contestara
+      if (x.at >= limite) delCliente.push(x);
+    }
+    for (const x of delCliente.reverse()) {
+      eventos.push({
+        canal: 'facebook', cuenta: pagina, contacto, evento: cadena(x.m.id), texto: cadena(x.m.message).trim(),
+        nombre: cadena(x.m.from?.name), tipo: 'privado', eco: false, timestamp: new Date(x.at).toISOString(),
+        ...(previo ? { previo } : {}),
+      });
+    }
+  }
+  return eventos;
+}
+
+module.exports = { firmaValida, extraerEventos, enviar, publicacion, comentariosRecientes, mensajesRecientes, MetaError, MAX_TEXT, ventanaAbierta };

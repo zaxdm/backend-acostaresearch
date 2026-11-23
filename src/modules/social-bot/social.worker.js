@@ -40,7 +40,8 @@ function crearWorker({ db, engine, transport, config, ahora = () => new Date(), 
           const identidad = hash(e.canal, e.cuenta, e.contacto);
           let c = await tx.socialConversacion.upsert({
             where: { clave: identidad }, update: {},
-            create: { clave: identidad, canal: e.canal, cuenta: e.cuenta, contacto: e.contacto, nombre: (e.nombre || '').slice(0, 120), historial: [] },
+            // `previo`: la respuesta privada a su comentario (sondeo de Messenger), para que el bot sepa qué se le dijo.
+            create: { clave: identidad, canal: e.canal, cuenta: e.cuenta, contacto: e.contacto, nombre: (e.nombre || '').slice(0, 120), historial: e.previo ? [{ rol: 'asistente', texto: String(e.previo).slice(0, 4000) }] : [] },
           });
           // El eco de un envío propio no debe pausar el bot. Puede llegar antes de guardar su ID.
           const propio = e.eco && await tx.socialTrabajo.findFirst({ where: {

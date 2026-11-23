@@ -308,3 +308,25 @@ test('si el último mensaje ya lo contestó el equipo, al volver al bot no se re
   assert.equal(p.conversaciones[0].humano, false);
   assert.equal(p.trabajo.estado, 'ENVIADO');
 });
+
+test('Messenger por sondeo: la conversación nueva arranca con la respuesta privada como contexto', async () => {
+  const p = preparar();
+  await p.worker.recibir([{ canal: 'facebook', cuenta: 'fb1', contacto: 'psid9', evento: 'm_9', tipo: 'privado', texto: 'Haber', timestamp: NOW.toISOString(), eco: false, previo: 'El Método de Tesis te guía…' }]);
+  const c = p.conversaciones.find((r) => r.contacto === 'psid9');
+  assert.deepEqual(c.historial, [{ rol: 'asistente', texto: 'El Método de Tesis te guía…' }]);
+  assert.equal(c.humano, false);
+  assert.equal(p.trabajos.find((t) => t.conversacionId === c.id).estado, 'PENDIENTE');
+});
+
+test('Messenger por sondeo: el eco del propio envío del bot no lo pausa; el de una persona sí', async () => {
+  const p = preparar();
+  const e = { canal: 'facebook', cuenta: 'fb1', contacto: 'psid9', tipo: 'privado', timestamp: NOW.toISOString() };
+  await p.worker.recibir([{ ...e, evento: 'm_cliente', texto: 'Hola', eco: false }]);
+  const c = () => p.conversaciones.find((r) => r.contacto === 'psid9');
+  Object.assign(p.trabajos.at(-1), { metaId: 'm_bot', estado: 'ENVIADO' });
+  await p.worker.recibir([{ ...e, evento: 'm_bot', texto: 'Respuesta de prueba', eco: true }]);
+  assert.equal(c().humano, false);
+  assert.equal(p.trabajos.at(-1).estado, 'IGNORADO');
+  await p.worker.recibir([{ ...e, evento: 'm_persona', texto: 'Te atiendo yo', eco: true }]);
+  assert.equal(c().humano, true);
+});

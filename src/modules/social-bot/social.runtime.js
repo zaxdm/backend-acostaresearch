@@ -21,13 +21,21 @@ async function recibir(cuerpo) {
 const SONDEO_MS = 90000;
 let ultimoSondeo = 0;
 async function sondearFacebook() {
-  if (!env.SOCIAL_META_ENABLED || !env.SOCIAL_FB_SONDEO || !env.SOCIAL_META_FACEBOOK_PAGE_ID || Date.now() - ultimoSondeo < SONDEO_MS) return;
+  if (!env.SOCIAL_META_ENABLED || !env.SOCIAL_META_FACEBOOK_PAGE_ID || Date.now() - ultimoSondeo < SONDEO_MS) return;
   ultimoSondeo = Date.now();
-  try {
+  if (env.SOCIAL_FB_SONDEO) try {
     const eventos = await transport.comentariosRecientes({ ...config('facebook'), desde: new Date(Date.now() - 86400000) });
     if (eventos.length) await worker.recibir(eventos);
   } catch (error) {
     logger.warn({ codigo: 'SOCIAL_FB_SONDEO', status: error.status, metaCode: error.code }, 'No se pudieron leer los comentarios de Facebook');
+  }
+  // Los mensajes de Messenger tampoco llegan por webhook con acceso estándar. Un fallo aquí no frena lo de arriba.
+  if (!env.SOCIAL_FB_SONDEO_MESSENGER) return;
+  try {
+    const eventos = await transport.mensajesRecientes({ ...config('facebook'), desde: new Date(Date.now() - 86400000) });
+    if (eventos.length) await worker.recibir(eventos);
+  } catch (error) {
+    logger.warn({ codigo: 'SOCIAL_FB_SONDEO_MSG', status: error.status, metaCode: error.code }, 'No se pudieron leer los mensajes de Messenger');
   }
 }
 async function pasar() {

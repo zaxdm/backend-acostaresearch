@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
-const { firmaValida, extraerEventos, enviar, MetaError, ventanaAbierta, publicacion, comentariosRecientes } = require('../src/modules/social-bot/social.meta');
+const { firmaValida, extraerEventos, enviar, MetaError, ventanaAbierta, publicacion, comentariosRecientes, mensajesRecientes } = require('../src/modules/social-bot/social.meta');
 
 const config = { facebookPageId: '111', instagramAccountId: '222', whatsappPhoneNumberId: '333' };
 const tiempo = 1794680000000;
@@ -183,4 +183,55 @@ test('si Meta rechaza la lectura de comentarios se avisa con un error, sin token
   assert.deepEqual(await comentariosRecientes({ facebookPageId: '111' }), []);
   const fetchImpl = async () => ({ ok: false, status: 403, json: async () => ({ error: { message: 'No permitido', code: 10 } }) });
   await assert.rejects(comentariosRecientes({ token: 't', facebookPageId: '111', fetchImpl }), /No permitido/);
+});
+
+// Sondeo de Messenger: Meta devuelve los mensajes del más nuevo al más viejo.
+const AHORA = Date.parse('2026-11-23T14:20:00Z');
+const msg = (id, at, de, texto, tags = []) => ({ id, message: texto, created_time: at, from: { id: de, name: de === '111' ? 'Página' : 'Pablo' }, tags: { data: tags.map((name) => ({ name })) } });
+const conv = (...mensajes) => ({ updated_time: mensajes[0].created_time, participants: { data: [{ id: '77' }, { id: '111' }] }, messages: { data: mensajes } });
+const leer = async (convs, extra = {}) => {
+  let url = '';
+  const fetchImpl = async (u) => { url = u; return ok({ data: convs }); };
+  const ev = await mensajesRecientes({ token: 'tok', facebookPageId: '111', desde: new Date(AHORA - 86400000), ahora: AHORA, fetchImpl, ...extra });
+  return { ev, url };
+};
+const privada = [
+  msg('m_priv', '2026-11-23T12:10:49+0000', '111', 'El Método de Tesis te guía…', ['inbox', 'sent', 'source:pages:private_reply']),
+  msg('m_nota', '2026-11-23T12:10:49+0000', '111', 'Estás respondiendo el comentario de un usuario…', ['inbox', 'sent', 'source:web']),
+];
+
+test('Messenger: lo que el cliente escribe tras la respuesta privada se atiende, con esa respuesta como contexto', async () => {
+  const { ev, url } = await leer([conv(msg('m_2', '2026-11-23T12:11:30+0000', '77', 'Precio?'), msg('m_1', '2026-11-23T12:11:15+0000', '77', 'Haber'), ...privada)]);
+  assert.match(url, /\/111\/conversations\?platform=messenger&fields=/);
+  assert.deepEqual(ev.map((e) => e.evento), ['m_1', 'm_2']);
+  assert.equal(ev[0].contacto, '77'); assert.equal(ev[0].tipo, 'privado'); assert.equal(ev[0].eco, false); assert.equal(ev[0].canal, 'facebook');
+  assert.equal(ev[0].previo, 'El Método de Tesis te guía…'); assert.equal(ev[0].timestamp, '2026-11-23T12:11:15.000Z');
+});
+
+test('Messenger: con el mid como clave, el mismo mensaje por webhook y por sondeo es el mismo evento', async () => {
+  const { ev } = await leer([conv(msg('m1', new Date(tiempo).toISOString(), '999', 'Hola'))].map((c) => ({ ...c, participants: { data: [{ id: '999' }, { id: '111' }] } })), { desde: new Date(tiempo - 1000), ahora: tiempo });
+  const [w] = extraerEventos(fb([dm()]), config);
+  for (const k of ['canal', 'cuenta', 'contacto', 'evento', 'texto', 'tipo', 'eco', 'timestamp']) assert.equal(ev[0][k], w[k], k);
+});
+
+test('Messenger: si la página ya contestó después, no hay nada que responder; lo viejo tampoco', async () => {
+  const contestado = conv(msg('m_eq', '2026-11-23T13:00:00+0000', '111', 'Buenos días', ['source:web']), msg('m_1', '2026-11-23T12:11:15+0000', '77', 'Haber'), ...privada);
+  assert.deepEqual((await leer([contestado])).ev, []);
+  const viejo = conv(msg('m_v', '2026-11-22T10:00:00+0000', '77', 'Hola'));
+  assert.deepEqual((await leer([viejo])).ev, []);
+});
+
+test('Messenger: un mensaje reciente del equipo llega como eco antes que lo del cliente, y la nota de Meta no cuenta', async () => {
+  const c = conv(msg('m_3', '2026-11-23T14:16:00+0000', '77', 'Gracias'), msg('m_eq', '2026-11-23T14:15:00+0000', '111', 'Te paso el precio', ['source:mobile']), msg('m_1', '2026-11-23T14:10:00+0000', '77', 'Hola'));
+  const { ev } = await leer([c]);
+  assert.deepEqual(ev.map((e) => [e.evento, e.eco]), [['m_eq', true], ['m_3', false]]);
+  // Solo la respuesta privada y su nota (sin equipo): no hay eco, el bot no se pausa.
+  const soloPrivada = (await leer([conv(msg('m_1', '2026-11-23T14:19:00+0000', '77', 'Haber'), ...privada.map((m) => ({ ...m, created_time: '2026-11-23T14:18:00+0000' })))])).ev;
+  assert.deepEqual(soloPrivada.map((e) => [e.evento, e.eco]), [['m_1', false]]);
+});
+
+test('si Meta rechaza la lectura de Messenger se avisa con un error, sin token: nada', async () => {
+  assert.deepEqual(await mensajesRecientes({ facebookPageId: '111' }), []);
+  const fetchImpl = async () => ({ ok: false, status: 401, json: async () => ({ error: { message: 'Token caído', code: 190 } }) });
+  await assert.rejects(mensajesRecientes({ token: 't', facebookPageId: '111', fetchImpl }), (e) => e.code === 190 && e.status === 401);
 });

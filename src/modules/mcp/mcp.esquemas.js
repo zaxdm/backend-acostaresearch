@@ -491,6 +491,35 @@ const ESQUEMA_GUARDAR_AVANCE_TSP = fromJsonSchema({
 });
 
 /**
+ * El mismo esquema para el libro académico o la guía (23-nov-2026).
+ *
+ * Como el del TSP: solo cambia la lista de campos. Al autor de un libro no se
+ * le enseñan objetivos, población ni hipótesis. Los campos son los de
+ * `project.etapas`.
+ */
+const ESQUEMA_GUARDAR_AVANCE_LIBRO = fromJsonSchema({
+  ...GUARDAR_AVANCE,
+  properties: {
+    ...GUARDAR_AVANCE.properties,
+    tema: {
+      type: 'string',
+      description: 'El título del libro, con su subtítulo si lo tiene, si se ha fijado o ha cambiado.',
+    },
+    datos: {
+      ...GUARDAR_AVANCE.properties.datos,
+      description:
+        'Lo mismo que el resumen pero por campos, para los capítulos que los tienen. ' +
+        'Mándalo SIEMPRE que se fije uno de estos, además del resumen: el resumen se lee, ' +
+        'los campos se usan.\n\n' +
+        'libro-fase0-plan: tipoLibro, lector, proposito, extension, experiencia, ' +
+        'capitulos (lista, hasta 24).\n\n' +
+        'Las demás fases no llevan campos: para esas basta el resumen. ' +
+        'Manda solo lo que se haya fijado; lo que no mandes se queda como estaba.',
+    },
+  },
+});
+
+/**
  * El mismo esquema con la ficha del informe estudiantil.
  *
  * Aparte y no dentro del de siempre: tesis y artículo no tienen curso ni
@@ -1106,4 +1135,4 @@ const ESQUEMA_VERIFICAR_CITAS = fromJsonSchema({
   additionalProperties: false,
 });
 
-module.exports = { ESQUEMA_FUENTES, ESQUEMA_ANADIR, ESQUEMA_ANADIR_REVISION, ESQUEMA_MIS_FUENTES, ESQUEMA_BOLA, ESQUEMA_LITERATURA, ESQUEMA_SCOPUS, ESQUEMA_GUARDAR_SCOPUS, ESQUEMA_CORPUS, ESQUEMA_REVISTA, GUARDAR_AVANCE, ESQUEMA_GUARDAR_AVANCE, ESQUEMA_GUARDAR_AVANCE_TSP, ESQUEMA_GUARDAR_AVANCE_INFORME, GUARDAR_CAPITULO, ESQUEMA_GUARDAR_CAPITULO, ESQUEMA_GUARDAR_CAPITULO_INFORME, ESQUEMA_GUARDAR_ANALISIS, ESQUEMA_VER_ANALISIS, ESQUEMA_TRABAJAR_EN_R, ESQUEMA_VER_CAPITULO, ESQUEMA_REVISAR_EVIDENCIA, ESQUEMA_VERIFICAR_CITAS, ESQUEMA_REDACTAR, ESQUEMA_GUARDAR_AVANCE_DOCENTE, ESQUEMA_GUARDAR_CAPITULO_DOCENTE, ESQUEMA_VER_CAPITULO_DOCENTE };
+module.exports = { ESQUEMA_FUENTES, ESQUEMA_ANADIR, ESQUEMA_ANADIR_REVISION, ESQUEMA_MIS_FUENTES, ESQUEMA_BOLA, ESQUEMA_LITERATURA, ESQUEMA_SCOPUS, ESQUEMA_GUARDAR_SCOPUS, ESQUEMA_CORPUS, ESQUEMA_REVISTA, GUARDAR_AVANCE, ESQUEMA_GUARDAR_AVANCE, ESQUEMA_GUARDAR_AVANCE_TSP, ESQUEMA_GUARDAR_AVANCE_LIBRO, ESQUEMA_GUARDAR_AVANCE_INFORME, GUARDAR_CAPITULO, ESQUEMA_GUARDAR_CAPITULO, ESQUEMA_GUARDAR_CAPITULO_INFORME, ESQUEMA_GUARDAR_ANALISIS, ESQUEMA_VER_ANALISIS, ESQUEMA_TRABAJAR_EN_R, ESQUEMA_VER_CAPITULO, ESQUEMA_REVISAR_EVIDENCIA, ESQUEMA_VERIFICAR_CITAS, ESQUEMA_REDACTAR, ESQUEMA_GUARDAR_AVANCE_DOCENTE, ESQUEMA_GUARDAR_CAPITULO_DOCENTE, ESQUEMA_VER_CAPITULO_DOCENTE };

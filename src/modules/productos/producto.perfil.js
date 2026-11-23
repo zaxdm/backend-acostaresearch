@@ -141,6 +141,28 @@ const DOCENTE = Object.freeze({
   archivo: 'sesiones-de-aprendizaje',
 });
 
+/**
+ * Libros académicos y guías (23-nov-2026), códigos LIBRO*.
+ *
+ * Guías metodológicas o profesionales, libros de cátedra y libros que salen de
+ * una tesis. Como el TSP, su `tipo` es 'tesis': lo que un libro necesita del
+ * Word —portada, índice, un capítulo por página con su Título 1— ya lo hace la
+ * tesis, y sus capítulos son capítulos PROPIOS de su esquema
+ * (`estructura_de_la_tesis`), uno por capítulo del índice del libro. Lo que no
+ * lleva se quita donde se mira `modalidad === 'libro'`: la hoja de jurado, el
+ * asesor y la biblioteca de formatos de universidades.
+ */
+const LIBRO = Object.freeze({
+  ...TESIS,
+  modalidad: 'libro',
+  obra: 'su libro',
+  laObra: 'el libro',
+  tuObra: 'tu libro',
+  entregarla: 'entregarlo',
+  ruta: 'Ruta del Libro académico',
+  archivo: 'libro',
+});
+
 /** El perfil de un producto por su código. Sin código o desconocido: tesis. */
 function perfilDe(productCode) {
   const codigo = String(productCode ?? '');
@@ -149,6 +171,7 @@ function perfilDe(productCode) {
   if (codigo.startsWith('TSP')) return TSP;
   if (codigo.startsWith('TALLER')) return TALLER;
   if (codigo.startsWith('SESIONES')) return DOCENTE;
+  if (codigo.startsWith('LIBRO')) return LIBRO;
   return TESIS;
 }
 
@@ -227,4 +250,4 @@ function esRevision(productCode) {
   return perfilDe(codigo) === ARTICULO && /REVIEW/i.test(codigo);
 }
 
-module.exports = { perfilDe, esTesisDelMetodo, traeHerramientas, tieneFases, verificaCitas, esRevision, TESIS, ARTICULO, INFORME, TSP, TALLER, DOCENTE };
+module.exports = { perfilDe, esTesisDelMetodo, traeHerramientas, tieneFases, verificaCitas, esRevision, TESIS, ARTICULO, INFORME, TSP, TALLER, DOCENTE, LIBRO };

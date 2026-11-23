@@ -512,6 +512,44 @@ const ETAPAS = {
     },
     necesita: [],
   },
+
+  // ── Libro académico o guía ───────────────────────────────────────────────
+  //
+  // El plan del libro: para quién es, para qué y con qué índice. Las demás
+  // fases lo leen para no repetir contenido entre capítulos ni cambiar de
+  // lector a mitad del libro. Los capítulos van hasta 24, como el esquema.
+
+  'libro-fase0-plan': {
+    campos: {
+      tipoLibro: {
+        titulo: 'Tipo de libro',
+        pista: '«guía metodológica o profesional», «libro de cátedra» o «libro desde una tesis».',
+      },
+      lector: {
+        titulo: 'Lector',
+        pista: 'Quién lo va a leer y qué sabe ya: «ingenieros que se preparan para el Green Belt».',
+      },
+      proposito: {
+        titulo: 'Para qué es',
+        pista: 'Publicar con ISBN, una editorial, un curso, RENACYT, la empresa.',
+      },
+      extension: {
+        titulo: 'Extensión',
+        pista: 'Páginas o palabras del libro entero, y por capítulo si se acordó.',
+      },
+      experiencia: {
+        titulo: 'Experiencia del autor',
+        pista: 'Lo que el autor sabe por su trabajo y el libro no saca de ninguna fuente.',
+      },
+      capitulos: {
+        titulo: 'Capítulos del índice',
+        lista: true,
+        maximo: 24,
+        pista: 'Uno por línea, con su número: «Capítulo 3 · La fase Medir».',
+      },
+    },
+    necesita: [],
+  },
 };
 
 /** Los campos que admite una etapa, o null si esa etapa no está registrada. */

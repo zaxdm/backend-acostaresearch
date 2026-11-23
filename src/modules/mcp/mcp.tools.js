@@ -261,7 +261,7 @@ const fechaCorta = (iso) =>
     ? new Date(iso).toLocaleDateString('es-PE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Lima' })
     : 'fecha desconocida';
 
-const { ESQUEMA_FUENTES, ESQUEMA_ANADIR, ESQUEMA_ANADIR_REVISION, ESQUEMA_MIS_FUENTES, ESQUEMA_BOLA, ESQUEMA_LITERATURA, ESQUEMA_SCOPUS, ESQUEMA_GUARDAR_SCOPUS, ESQUEMA_CORPUS, ESQUEMA_REVISTA, GUARDAR_AVANCE, ESQUEMA_GUARDAR_AVANCE, ESQUEMA_GUARDAR_AVANCE_TSP, ESQUEMA_GUARDAR_AVANCE_INFORME, GUARDAR_CAPITULO, ESQUEMA_GUARDAR_CAPITULO, ESQUEMA_GUARDAR_CAPITULO_INFORME, ESQUEMA_GUARDAR_ANALISIS, ESQUEMA_VER_ANALISIS, ESQUEMA_TRABAJAR_EN_R, ESQUEMA_VER_CAPITULO, ESQUEMA_REVISAR_EVIDENCIA, ESQUEMA_VERIFICAR_CITAS, ESQUEMA_REDACTAR, ESQUEMA_GUARDAR_AVANCE_DOCENTE, ESQUEMA_GUARDAR_CAPITULO_DOCENTE, ESQUEMA_VER_CAPITULO_DOCENTE } = require('./mcp.esquemas');
+const { ESQUEMA_FUENTES, ESQUEMA_ANADIR, ESQUEMA_ANADIR_REVISION, ESQUEMA_MIS_FUENTES, ESQUEMA_BOLA, ESQUEMA_LITERATURA, ESQUEMA_SCOPUS, ESQUEMA_GUARDAR_SCOPUS, ESQUEMA_CORPUS, ESQUEMA_REVISTA, GUARDAR_AVANCE, ESQUEMA_GUARDAR_AVANCE, ESQUEMA_GUARDAR_AVANCE_TSP, ESQUEMA_GUARDAR_AVANCE_LIBRO, ESQUEMA_GUARDAR_AVANCE_INFORME, GUARDAR_CAPITULO, ESQUEMA_GUARDAR_CAPITULO, ESQUEMA_GUARDAR_CAPITULO_INFORME, ESQUEMA_GUARDAR_ANALISIS, ESQUEMA_VER_ANALISIS, ESQUEMA_TRABAJAR_EN_R, ESQUEMA_VER_CAPITULO, ESQUEMA_REVISAR_EVIDENCIA, ESQUEMA_VERIFICAR_CITAS, ESQUEMA_REDACTAR, ESQUEMA_GUARDAR_AVANCE_DOCENTE, ESQUEMA_GUARDAR_CAPITULO_DOCENTE, ESQUEMA_VER_CAPITULO_DOCENTE } = require('./mcp.esquemas');
 
 const NOMBRE_SERVIDOR = 'acosta-research-tesis';
 const VERSION_SERVIDOR = '1.0.0';
@@ -1039,9 +1039,11 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
           ? ESQUEMA_GUARDAR_AVANCE_INFORME
           : perfil.modalidad === 'tsp'
             ? ESQUEMA_GUARDAR_AVANCE_TSP
-            : perfil.tipo === 'docente'
-              ? ESQUEMA_GUARDAR_AVANCE_DOCENTE
-              : ESQUEMA_GUARDAR_AVANCE,
+            : perfil.modalidad === 'libro'
+              ? ESQUEMA_GUARDAR_AVANCE_LIBRO
+              : perfil.tipo === 'docente'
+                ? ESQUEMA_GUARDAR_AVANCE_DOCENTE
+                : ESQUEMA_GUARDAR_AVANCE,
     },
     async (entrada) => {
       await licenseService.recordUsage({ licenseId: licencia.id, tool: 'guardar_avance' });
@@ -4467,7 +4469,8 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
   // La biblioteca de formatos (28-oct, ver `modules/formatos`): solo en tesis y
   // TSP. En informe y artículo la plantilla es del curso, la empresa o la
   // revista, y su herramienta sigue exactamente igual.
-  const conBiblioteca = perfil.tipo === 'tesis';
+  // El libro tampoco: es tipo tesis, pero no tiene universidad ni facultad.
+  const conBiblioteca = perfil.tipo === 'tesis' && perfil.modalidad !== 'libro';
   const BIBLIOTECA =
     ' LA BIBLIOTECA: el servidor ya tiene el formato de muchas universidades. Si todavía no tiene ' +
     'formato y sabes de qué universidad es, llama con "universidad" (como él la dijo: «UCV», «César ' +

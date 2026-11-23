@@ -191,6 +191,14 @@ async function contexto(userId, productCode) {
   if (perfilDe(productCode).modalidad === 'tsp') {
     cabecera.push('Modalidad: Trabajo de Suficiencia Profesional (sin hipótesis, sin instrumento ni muestra)');
   }
+  // El libro no es una tesis: sin esto Claude le habla de asesor, jurado y
+  // objetivos de investigación a quien escribe una guía.
+  if (perfilDe(productCode).modalidad === 'libro') {
+    cabecera.push(
+      'Modalidad: Libro académico o guía (sin hipótesis, asesor ni jurado; cada capítulo del índice ' +
+        'es un capítulo propio de "estructura_de_la_tesis")',
+    );
+  }
   if (esDocente) cabecera.push(MODALIDAD_DOCENTE);
   const donde = [proyecto.carrera, proyecto.universidad, paises.nombreDe(proyecto.pais)]
     .filter(Boolean)
@@ -205,7 +213,8 @@ async function contexto(userId, productCode) {
     cabecera.push(lineaDeMaterialDocente(await almacen.leerMaterial(proyecto.id).catch(() => null)));
   } else {
     cabecera.push(lineaDeAutor(proyecto));
-    const asesor = lineaDeAsesor(proyecto);
+    // Un libro no tiene asesor: preguntárselo es tratarlo como tesista.
+    const asesor = perfilDe(productCode).modalidad === 'libro' ? null : lineaDeAsesor(proyecto);
     if (asesor) cabecera.push(asesor);
   }
   if (!esDocente) {
@@ -427,7 +436,8 @@ async function resumen(userId, productCode) {
     cabecera.push(MODALIDAD_DOCENTE, lineaDeDocente(proyecto));
   } else {
     cabecera.push(lineaDeAutor(proyecto));
-    const asesor = lineaDeAsesor(proyecto);
+    // Un libro no tiene asesor: preguntárselo es tratarlo como tesista.
+    const asesor = perfilDe(productCode).modalidad === 'libro' ? null : lineaDeAsesor(proyecto);
     if (asesor) cabecera.push(asesor);
   }
 
@@ -487,7 +497,9 @@ async function resumen(userId, productCode) {
   // panorama empiece por los capítulos.
   const deEmpresa = perfilDe(productCode).tipo === 'informe' && esDeEmpresa(proyecto.fichaInforme);
   if (!esDocente) loSuyo.push(lineaDeNorma(proyecto, { empresa: deEmpresa }));
-  loSuyo.push(lineaDeFormato(proyecto, { empresa: deEmpresa, conBiblioteca: perfilDe(productCode).tipo === 'tesis' }));
+  // La biblioteca es de formatos de universidades: un libro no tiene facultad.
+  const conBiblioteca = perfilDe(productCode).tipo === 'tesis' && perfilDe(productCode).modalidad !== 'libro';
+  loSuyo.push(lineaDeFormato(proyecto, { empresa: deEmpresa, conBiblioteca }));
   // En el informe, lo que subió del docente: sin esta línea Claude no sabe que existe.
   if (perfilDe(productCode).tipo === 'informe') {
     loSuyo.push(
@@ -958,7 +970,9 @@ async function armarWord(userId, productCode) {
     figuras,
     ...(perfil.tipo === 'informe' ? { portadaInforme: datosDePortadaInforme(proyecto, autor) } : {}),
     // El logo y las hojas de jurado, dedicatoria y agradecimientos son de tesis.
-    ...(perfil.tipo === 'tesis' ? { paginasDeTesis: true } : {}),
+    // El libro no: no tiene jurado ni el recuadro del logo de una universidad.
+    ...(perfil.tipo === 'tesis' && perfil.modalidad !== 'libro' ? { paginasDeTesis: true } : {}),
+    ...(perfil.modalidad === 'libro' ? { asesor: null } : {}),
     ...(perfil.modalidad === 'tsp' ? { modalidad: 'Trabajo de Suficiencia Profesional' } : {}),
     // Las sesiones: «Docente:» en la portada, sin asesor, y una sesión por página.
     ...(perfil.tipo === 'docente' ? { rotuloAutor: 'Docente: ', asesor: null, seccionPorPagina: true } : {}),

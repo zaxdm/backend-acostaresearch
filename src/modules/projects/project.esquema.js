@@ -87,6 +87,11 @@ const FASES_DE_TRABAJO = new Set([
   // La ficha del curso de las sesiones de aprendizaje: lo que dice el sílabo,
   // copiado para las fases siguientes. El docente no la entrega a nadie.
   'sesiones-fase0-silabo',
+  // El plan del libro (lector, propósito e índice) y su mapa de fuentes por
+  // capítulo. El libro empieza en su Presentación, que es un capítulo propio
+  // del esquema.
+  'libro-fase0-plan',
+  'libro-fase1-fuentes',
   // La Ficha de Orientación y la Matriz de Estrategia del artículo (empírico y
   // de revisión). Por el conector se guardan para que las fases siguientes las
   // lean con `ver_capitulo`, pero son documentos de trabajo: el manuscrito
@@ -104,6 +109,8 @@ const NUNCA_EN_EL_DOCUMENTO = new Set([
   'tema-y-delimitacion',
   'tsp-fase0-experiencia',
   'sesiones-fase0-silabo',
+  'libro-fase0-plan',
+  'libro-fase1-fuentes',
   ...FICHAS_DEL_ARTICULO,
 ]);
 

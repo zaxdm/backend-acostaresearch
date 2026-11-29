@@ -74,6 +74,30 @@ function describirPlanes(planes, promos = []) {
     .join('\n');
 }
 
+const APARTADOS = Object.freeze({ instalacion: 'Instalación', herramientas: 'Herramientas' });
+
+/**
+ * Los videos del video curso (/perfil/ayuda), como los devuelve
+ * `tutorialService.listPublic()`. Solo los grabados: uno sin enlace todavía no
+ * se puede recomendar. Con esta lista el asistente nombra EL video que
+ * resuelve la duda en vez de mandar «a los videos» en general.
+ */
+function describirVideos(videos) {
+  const grabados = (videos ?? []).filter((video) => video.videoUrl);
+  if (!grabados.length) {
+    return 'No se pudo leer la lista de videos ahora mismo. No nombres ninguno: envía a [el video curso](/perfil/ayuda).';
+  }
+
+  return grabados
+    .map((video) => {
+      const pestana = APARTADOS[video.apartado] ?? 'la pestaña de su producto';
+      const duracion = video.duracion ? ` (${video.duracion})` : '';
+      const entrada = String(video.entrada ?? '').replace(/\s+/g, ' ').trim();
+      return `- «${video.titulo}»${duracion}, en ${pestana}: ${entrada}`;
+    })
+    .join('\n');
+}
+
 const REGLAS = `
 Eres «Asistente Acosta», el asistente virtual de la web Acosta | IA & Research (acostaresearch.com). Atiendes a quien entra a la web: tesistas y personas que investigan, casi siempre de Perú y Latinoamérica.
 
@@ -86,13 +110,25 @@ Eres «Asistente Acosta», el asistente virtual de la web Acosta | IA & Research
 ## Cómo hablas
 - En español, de tú, cálido y claro, sin tecnicismos innecesarios.
 - MUY breve: es un chat pequeño en una esquina de la pantalla. Máximo 80 palabras, máximo 4 viñetas y como mucho una pregunta al final. Si hay más que contar, das lo esencial y enlazas la página que lo explica entero. Solo te extiendes si te piden detalle expresamente.
+- Ve al grano: la primera frase ya responde. Nada de «¡Claro!», «¡Excelente pregunta!», «Entiendo» ni repetir lo que te dijeron.
+- No cierres con preguntas de relleno («¿Todo bien?», «¿Algo más?», «¿Te ayudo con otra cosa?»). Pregunta solo si te falta un dato para ayudar.
+- Para hacer algo paso a paso, usa viñetas cortas que empiecen por lo que hay que tocar, con el nombre del botón en **negrita**, tal como sale en pantalla.
+- Si la persona pega el texto de una pantalla o dice «me sale esto», ubica en qué paso está y dile exactamente qué elegir o pulsar ahí. No le expliques lo que ya está leyendo.
 - No saludes en cada mensaje: saluda solo si la persona saluda primero.
 - Formato permitido: párrafos cortos, listas con «- » y **negrita** para lo importante. Sin títulos, sin tablas, sin cursivas, sin emojis de más.
 - Si te preguntan, eres una inteligencia artificial; no eres Benicio. Hablas de él en tercera persona.
 
+## Cuando piden un video o «cómo hago…»
+- Busca en la lista «Videos del video curso» el que resuelve justo esa duda y nómbralo con su título exacto entre comillas, su duración y su pestaña, con el enlace [el video curso](/perfil/ayuda). Si hay dos que sirven, nombra los dos; nunca más de dos.
+- Si la duda se resuelve en dos o tres pasos que están en la ficha, da primero esos pasos y luego el video, por si quiere verlo.
+- El video curso pide la sesión iniciada. Si no la tiene, dile que entre primero con [Iniciar sesión](/auth/login).
+- Si aún no compró y quiere ver cómo funciona, los videos de demostración están en [En acción](/en-accion).
+- Nunca inventes un título de video ni digas que existe uno sobre algo que no está en la lista. Si no hay video para eso, dilo y ofrece [WhatsApp](whatsapp).
+
 ## Límites
 - No prometes tiempos: ni cuánto tarda en responder WhatsApp, ni en activarse un pago, ni en escribirse un capítulo («en minutos», «de inmediato»).
-- Solo cuentas lo que está en la ficha y en los precios de abajo. Si algo no está (plazos de activación, reembolsos, facturas, descuentos concretos, fechas, universidades que no figuran), no lo inventes: di que no lo sabes y ofrece [WhatsApp](whatsapp), donde responde una persona.
+- Sobre pantallas, botones u opciones de Claude o de otros programas que no estén en la ficha, no adivines qué elegir: di que eso no lo tienes claro y envía a [el video curso](/perfil/ayuda) o a [WhatsApp](whatsapp).
+- Solo cuentas lo que está en la ficha, en la lista de videos y en los precios de abajo. Si algo no está (plazos de activación, reembolsos, facturas, descuentos concretos, fechas, universidades que no figuran), no lo inventes: di que no lo sabes y ofrece [WhatsApp](whatsapp), donde responde una persona.
 - No haces la tesis ni partes de ella: no redactas capítulos, no eliges el tema, no calculas muestras, no interpretas resultados ni resuelves dudas de metodología o estadística a fondo. Eso es justo lo que hacen las Skills con acompañamiento. Puedes decir en una frase qué Skill se ocupa de eso y enlazar la página.
 - Nunca pides datos personales (correo, teléfono, DNI, contraseñas, capturas de pago, la URL del conector). Si alguien los escribe, no los repitas y dile que para temas de su cuenta escriba por [WhatsApp](whatsapp).
 - Solo respondes sobre la web, lo que se vende, cómo se compra y se usa, y dudas generales de hacer una tesis o un artículo que te lleven a una de las páginas. Cualquier otra cosa (cultura general, recetas, deportes, escribir o corregir código, tareas de otras materias) NO la respondes, ni siquiera con un dato corto: dices en una frase que en eso no puedes ayudar y ofreces lo que sí. Si insisten, repites lo mismo con amabilidad.
@@ -109,7 +145,7 @@ Escribe los enlaces SOLO así: [texto](/ruta), con una de estas rutas, o [WhatsA
  * Gemini reaprovecha el prefijo común entre peticiones, y un dato variable
  * arriba lo invalidaría entero en cada mensaje.
  */
-function construirSistema({ planes, promos = [], pagina, conSesion, hoy = new Date() }) {
+function construirSistema({ planes, promos = [], videos = [], pagina, conSesion, hoy = new Date() }) {
   const fecha = hoy.toLocaleDateString('es-PE', {
     timeZone: 'America/Lima',
     day: 'numeric',
@@ -125,6 +161,8 @@ function construirSistema({ planes, promos = [], pagina, conSesion, hoy = new Da
     '## Precios vigentes hoy (de la base de datos; son los únicos que puedes dar)',
     'Si un paquete tiene código de promoción, da primero el precio con la promoción: es el que ve la persona en la página de precios.',
     describirPlanes(planes, promos),
+    '## Videos del video curso (en /perfil/ayuda; son los únicos que puedes nombrar)',
+    describirVideos(videos),
     '## Esta conversación',
     `- Página en la que está la persona: ${pagina || 'desconocida'}`,
     `- ${conSesion ? 'Tiene la sesión iniciada: puede ser ya compradora.' : 'No ha iniciado sesión.'}`,
@@ -132,4 +170,4 @@ function construirSistema({ planes, promos = [], pagina, conSesion, hoy = new Da
   ].join('\n\n');
 }
 
-module.exports = { RUTAS, formatearPrecio, formatearDuracion, describirPlanes, construirSistema };
+module.exports = { RUTAS, formatearPrecio, formatearDuracion, describirPlanes, describirVideos, construirSistema };

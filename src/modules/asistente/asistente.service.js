@@ -7,6 +7,7 @@ const { AppError } = require('../../shared/errors/AppError');
 const { generarConRespaldo, modelosDeTexto, GeminiError } = require('../../lib/gemini');
 const billingService = require('../billing/billing.service');
 const discountService = require('../billing/discount.service');
+const tutorialService = require('../tutorials/tutorial.service');
 const { construirSistema } = require('./asistente.prompt');
 const { crearTopeDiario } = require('./asistente.tope');
 
@@ -54,6 +55,28 @@ async function preciosVigentes() {
   }
 }
 
+/**
+ * Los videos del video curso, con la misma memoria de diez minutos: con ellos
+ * el asistente nombra el video exacto que resuelve una duda. Se leen después de
+ * los precios y nunca a la vez, por las cinco conexiones de la base.
+ */
+let videosEnMemoria = { valor: null, leidoEn: 0 };
+
+async function videosVigentes() {
+  if (videosEnMemoria.valor && Date.now() - videosEnMemoria.leidoEn < PLANES_VIGENCIA_MS) {
+    return videosEnMemoria.valor;
+  }
+
+  try {
+    const videos = await tutorialService.listPublic();
+    videosEnMemoria = { valor: videos, leidoEn: Date.now() };
+    return videos;
+  } catch (error) {
+    logger.warn({ err: error }, 'Asistente: no se pudieron leer los videos');
+    return videosEnMemoria.valor ?? [];
+  }
+}
+
 const tope = crearTopeDiario(env.ASISTENTE_MAX_DIARIO);
 
 /**
@@ -88,7 +111,8 @@ const asistenteService = {
     }
 
     const { planes, promos } = await preciosVigentes();
-    const sistema = construirSistema({ planes, promos, pagina, conSesion });
+    const videos = await videosVigentes();
+    const sistema = construirSistema({ planes, promos, videos, pagina, conSesion });
 
     try {
       const { texto, finishReason, uso, modelo } = await generarConRespaldo({

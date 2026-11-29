@@ -8,6 +8,7 @@ const {
   RUTAS,
   construirSistema,
   describirPlanes,
+  describirVideos,
   formatearDuracion,
   formatearPrecio,
 } = require('../src/modules/asistente/asistente.prompt');
@@ -129,6 +130,27 @@ test('lo que cambia en cada conversación va al final de las instrucciones', () 
   assert.ok(sistema.indexOf('Página en la que está la persona: /metodo') > ficha);
   assert.match(sistema, /Tiene la sesión iniciada/);
   for (const { ruta } of RUTAS) assert.ok(sistema.includes(`- ${ruta}:`), ruta);
+});
+
+test('los videos grabados salen con título, duración y pestaña; los sin grabar no', () => {
+  const texto = describirVideos([
+    { titulo: 'Conecta Claude', duracion: '4 min', apartado: 'instalacion', entrada: 'Pegas tu URL.\nY listo.', videoUrl: 'https://youtu.be/x' },
+    { titulo: 'Marco teórico', duracion: '6 min', apartado: 'producto', entrada: 'Antecedentes.', videoUrl: '' },
+  ]);
+  assert.match(texto, /«Conecta Claude» \(4 min\), en Instalación: Pegas tu URL\. Y listo\./);
+  assert.doesNotMatch(texto, /Marco teórico/);
+});
+
+test('sin videos, el asistente no nombra ninguno y la lista entra en el sistema', () => {
+  assert.match(describirVideos([]), /No nombres ninguno/);
+  const sistema = construirSistema({
+    planes: PLANES,
+    videos: [{ titulo: 'Conecta Claude', duracion: '4 min', apartado: 'instalacion', entrada: 'x', videoUrl: 'u' }],
+    pagina: '/',
+    conSesion: false,
+  });
+  assert.ok(sistema.indexOf('«Conecta Claude»') > sistema.indexOf('## Videos del video curso'));
+  assert.ok(sistema.indexOf('## Videos del video curso') < sistema.indexOf('## Esta conversación'));
 });
 
 // ── Tope diario ────────────────────────────────────────────────────────────

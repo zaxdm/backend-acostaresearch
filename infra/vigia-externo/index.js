@@ -49,44 +49,71 @@ async function comprobar(url) {
 
 async function avisar(env, { titulo, mensaje, prioridad, etiquetas }) {
   const topico = env.NTFY_TOPIC_PROGRAMADOR || env.NTFY_TOPIC;
-  if (!topico) return;
-  await fetch(env.NTFY_URL || 'https://ntfy.sh', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ topic: topico, title: titulo, message: mensaje, priority: prioridad, tags: etiquetas }),
-  }).catch(() => undefined);
+  if (!topico) {
+    console.error('ntfy: aviso fallido', { status: null, cuerpo: '', motivo: 'falta el tópico configurado' });
+    return false;
+  }
+  let respuesta;
+  try {
+    respuesta = await fetch(env.NTFY_URL || 'https://ntfy.sh', {
+      method: 'POST',
+      signal: AbortSignal.timeout(TIEMPO_LIMITE_MS),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ topic: topico, title: titulo, message: mensaje, priority: prioridad, tags: etiquetas }),
+    });
+    if (respuesta.ok) return true;
+    // ntfy puede devolver el tópico en el error: ocultarlo antes de recortar.
+    const cuerpo = (await respuesta.text())
+      .split(topico).join('[oculto]')
+      .split(encodeURIComponent(topico)).join('[oculto]')
+      .slice(0, 300);
+    console.error('ntfy: aviso rechazado', { status: respuesta.status, cuerpo });
+  } catch {
+    // La excepción puede contener la URL o el tópico; no imprimirla.
+    console.error('ntfy: aviso fallido', { status: respuesta?.status ?? null, cuerpo: '', motivo: 'error de red o lectura' });
+  }
+  return false;
 }
 
 const minutos = (ms) => Math.max(1, Math.round(ms / 60000));
 
 async function vigilar(objetivo, env, ahora) {
   const fallo = await comprobar(objetivo.url);
-  const guardado = await env.ESTADO.get(objetivo.clave, 'json');
+  const guardado = await env.ESTADO.get(objetivo.clave, { type: 'json', cacheTtl: 30 });
 
-  if (fallo && !guardado) {
-    await env.ESTADO.put(objetivo.clave, JSON.stringify({ desde: ahora, aviso: ahora }));
-    await avisar(env, {
+  // Los estados anteriores sin «avisado» se consideran ya notificados.
+  if (fallo && (!guardado || guardado.avisado === false)) {
+    const estado = guardado || { desde: ahora, aviso: null };
+    const avisado = await avisar(env, {
       titulo: `${objetivo.nombre} está caída`,
       mensaje: `${objetivo.url} ${fallo}. Mira el servidor: ssh acosta, journalctl -u acostaresearch -n 50`,
       prioridad: 5,
       etiquetas: ['rotating_light'],
     });
+    await env.ESTADO.put(objetivo.clave, JSON.stringify({
+      ...estado, avisado, aviso: avisado ? ahora : estado.aviso,
+    }));
+    console.log('vigía: caída', { objetivo: objetivo.clave, duracionMs: ahora - estado.desde, avisado });
   } else if (fallo && ahora - guardado.aviso >= REPETIR_AVISO_MS) {
-    await env.ESTADO.put(objetivo.clave, JSON.stringify({ ...guardado, aviso: ahora }));
-    await avisar(env, {
+    const avisado = await avisar(env, {
       titulo: `${objetivo.nombre} sigue caída`,
       mensaje: `Lleva ${minutos(ahora - guardado.desde)} min sin responder (${fallo}).`,
       prioridad: 5,
       etiquetas: ['rotating_light'],
     });
+    if (avisado) {
+      await env.ESTADO.put(objetivo.clave, JSON.stringify({ ...guardado, avisado: true, aviso: ahora }));
+    }
+    console.log('vigía: sigue caída', { objetivo: objetivo.clave, duracionMs: ahora - guardado.desde, avisado });
   } else if (!fallo && guardado) {
-    await env.ESTADO.delete(objetivo.clave);
-    await avisar(env, {
+    const avisado = await avisar(env, {
       titulo: `${objetivo.nombre} volvió`,
-      mensaje: `Estuvo ${minutos(ahora - guardado.desde)} min sin responder.`,
+      mensaje: `Estuvo ${minutos(ahora - guardado.desde)} min sin responder y volvió.`,
       prioridad: 3,
       etiquetas: ['white_check_mark'],
     });
+    if (avisado) await env.ESTADO.delete(objetivo.clave);
+    console.log('vigía: volvió', { objetivo: objetivo.clave, duracionMs: ahora - guardado.desde, avisado });
   }
 }
 

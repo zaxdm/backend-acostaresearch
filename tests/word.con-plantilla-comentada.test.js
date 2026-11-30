@@ -235,6 +235,49 @@ test('el grado de ingeniero no se cambia por el nombre de la carrera', () => {
   assert.equal(llenar('GRADO|Ingeniero Civil', 'Maestría en Gestión'), 'DE Maestría en Gestión');
 });
 
+test('si la marca es la línea entera, lo de delante no se pierde y solo cambia el título', () => {
+  const llenar = (linea, carrera, marca = 'GRADO') =>
+    partesDePlantilla
+      .rellenarMarcas(`<w:p><w:r><w:t>{{${marca}|${linea}}}</w:t></w:r></w:p>`, { carrera })
+      .replace(/<[^>]+>/g, '');
+  const OPTAR = 'PARA OPTAR AL TITULO PROFESIONAL DE';
+  const FORESTAL = `${OPTAR} INGENIERO FORESTAL Y MEDIO AMBIENTE`;
+
+  for (const [linea, carrera, sale] of [
+    // La misma carrera: tal cual.
+    [FORESTAL, 'Ingeniería Forestal y Medio Ambiente', FORESTAL],
+    ['PARA OPTAR EL TÍTULO PROFESIONAL DE CONTADOR PÚBLICO', 'Contabilidad y Finanzas', 'PARA OPTAR EL TÍTULO PROFESIONAL DE CONTADOR PÚBLICO'],
+    ['Para optar el Grado de Maestro en Salud Pública', 'Maestría en Salud Pública', 'Para optar el Grado de Maestro en Salud Pública'],
+    [`${OPTAR} LICENCIADO/A EN PSICOLOGÍA`, 'Psicología', `${OPTAR} LICENCIADO/A EN PSICOLOGÍA`],
+    // Otra: solo cambia la carrera, en las mismas mayúsculas.
+    [FORESTAL, 'Administración', `${OPTAR} ADMINISTRACIÓN`],
+    [FORESTAL, 'Ingeniería de Minas', `${OPTAR} INGENIERO DE MINAS`],
+    [FORESTAL, 'Ingeniería Química', `${OPTAR} INGENIERÍA QUÍMICA`],
+    [`${OPTAR} LICENCIADO/A EN PSICOLOGÍA`, 'Educación Inicial', `${OPTAR} LICENCIADO/A EN EDUCACIÓN INICIAL`],
+    ['Tesis para optar el título profesional de Licenciada en Psicología', 'Enfermería', 'Tesis para optar el título profesional de Licenciada en Enfermería'],
+    ['Para optar el título profesional de Abogado', 'Psicología', 'Para optar el título profesional de Psicología'],
+    ['Trabajo para optar el Grado de Bachiller en: Negocios', 'Turismo & Hotelería', 'Trabajo para optar el Grado de Bachiller en Turismo &amp; Hotelería'],
+    ['Para optar el Grado Académico de Doctor en Educación', 'Doctorado en Derecho', 'Para optar el Grado Académico de Doctor en Derecho'],
+    // Otro nivel: la carrera entera, como siempre.
+    ['Para optar el título profesional de Licenciada en Educación', 'Maestría en Educación', 'Para optar el título profesional de Maestría en Educación'],
+    // Magíster y maestría son el mismo nivel.
+    ['Para optar el Grado Académico de Magíster en Educación', 'Maestría en Salud Pública', 'Para optar el Grado Académico de Magíster en Salud Pública'],
+    ['GRADO ACADÉMICO DE:Maestra en Derecho Penal', 'Maestría en Educación', 'GRADO ACADÉMICO DE:Maestra en Educación'],
+    // El título sigue en la línea de abajo: esta no se toca.
+    ['PARA OPTAR EL GRADO ACADÉMICO DE MAESTRO EN:', 'Derecho', 'PARA OPTAR EL GRADO ACADÉMICO DE MAESTRO EN:'],
+    ['PARA OBTENER EL TÍTULO DE PROFESIONAL TÉCNICO EN', 'Derecho', 'PARA OBTENER EL TÍTULO DE PROFESIONAL TÉCNICO EN'],
+    ['Para optar al Título de Segunda Especialidad Profesional', 'Derecho', 'Para optar al Título de Segunda Especialidad Profesional'],
+    // Sin título en la línea, o por llenar.
+    ['Tesis para optar al título profesional de:', 'Derecho', 'Tesis para optar al título profesional de:'],
+    ['Para optar', 'Derecho', 'Para optar'],
+    [`${OPTAR} ……`, 'Derecho', `${OPTAR} Derecho`],
+  ]) {
+    assert.equal(llenar(linea, carrera), sale);
+  }
+  assert.equal(llenar(FORESTAL, 'Ingeniería Forestal y Medio Ambiente', 'CARRERA'), FORESTAL);
+  assert.equal(llenar(FORESTAL, ''), FORESTAL, 'sin carrera, lo de la plantilla');
+});
+
 // ── 3. Las hojas de relleno ────────────────────────────────────────────────
 
 test('con la carátula de su facultad no salen jurado, dedicatoria ni agradecimientos', async () => {

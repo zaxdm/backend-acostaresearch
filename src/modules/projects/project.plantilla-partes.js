@@ -729,6 +729,78 @@ function gradoDeIngeniero(carrera, porDefecto) {
   return `${grado[1]} ${enMayusculas ? escaparXml(String(carrera).trim().replace(/^ingenier[ií]a\s+/i, '').toLocaleUpperCase('es')) : suya[1]}`;
 }
 
+/** «Tesis para optar el título profesional de » + «Licenciada en Psicología». */
+const LINEA_DE_GRADO_RE =
+  /^(.*?\b(?:t[ií]tulo(?:\s+profesional)?|grado(?:\s+acad[eé]mico)?)\s+de(?:\s*:\s*|\s+))(\S.*?)(\s*[.:]?\s*)$/i;
+/** «MAESTRO EN:», «Segunda Especialidad Profesional»: la carrera va en la línea siguiente. */
+const SIGUE_EN_OTRA_RE =
+  /(?:^|\s)en$|^(?:(?:segunda )?especialidad(?: profesional)?|especialista|profesional tecnico|bachiller|licenciad[oa]|maestr[oa]|magister|doctora?)$/;
+/** «Maestría profesional en Gestión» → «Gestión». */
+const NIVEL_RE =
+  /^\s*(maestr[ií]a|m[aá]ster|doctorado|licenciatura|segunda especialidad|especialidad)(?:\s+(?:profesional|acad[eé]mica))?\s+en\s+(.+?)\s*$/i;
+/** Los títulos que no dicen «en…», con la carrera de la que son. */
+const PROFESIONES = [
+  [/^abogad/, /derecho/],
+  [/^contador/, /contab/],
+  [/^medic/, /medicina humana|^medicina$/],
+  [/^arquitect/, /arquitectura/],
+  [/^economista/, /economia/],
+  [/^obstetra/, /obstetricia/],
+  [/^enfermer/, /enfermeria/],
+  [/^cirujano dentista/, /odontologia|estomatologia/],
+  [/^psicolog/, /psicologia/],
+];
+
+/** Maestro, magíster y máster son el mismo nivel; el doctorado, otro. */
+const nivelDe = (texto) =>
+  /^(?:maestr|magister|master)/.test(texto) ? 'maestria' : (/^(?:doctor|segunda especialidad|especialidad)/.exec(texto)?.[0] ?? '');
+
+const sinTildes = (texto) =>
+  String(texto).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/**
+ * El grado, cuando la marca es la LÍNEA entera.
+ *
+ * Gemini a veces no marca «INGENIERO FORESTAL» sino «PARA OPTAR AL TÍTULO
+ * PROFESIONAL DE INGENIERO FORESTAL». La regla de siempre corta en el primer
+ * «de» o «en» y añade la carrera, y salía «PARA OPTAR AL TÍTULO PROFESIONAL en
+ * Administración» (visto en la web el 30-nov-2026). Aquí lo de delante no se
+ * toca y solo cambia el título. Null si no es una línea así.
+ */
+function gradoEnLaLinea(carrera, linea) {
+  const m = LINEA_DE_GRADO_RE.exec(String(linea ?? ''));
+  // «Tesis para optar el título profesional de:»: el título va en otra línea.
+  if (!m) return /\b(?:optar|obtener)\b/i.test(String(linea ?? '')) ? linea : null;
+  const [, delante, titulo, detras] = m;
+
+  const enMayusculas = titulo === titulo.toLocaleUpperCase('es') && /\p{L}/u.test(titulo);
+  const comoElTitulo = (texto) => escaparXml(enMayusculas ? texto.toLocaleUpperCase('es') : texto);
+  const en = enMayusculas ? 'EN' : 'en';
+  const suya = String(carrera).trim();
+  const [, nivel = '', tema = suya] = NIVEL_RE.exec(suya) ?? [];
+  const base = sinTildes(titulo);
+  if (SIGUE_EN_OTRA_RE.test(base)) return linea;
+
+  const nuevo = () => {
+    if (/^ingenier[oa]\b/.test(base)) return gradoDeIngeniero(suya, titulo) ?? comoElTitulo(suya);
+
+    const [, grado, de] = /^(.+?)\s+(?:en|de)\s*:?\s+(.+)$/i.exec(titulo) ?? [];
+    if (nivelDe(sinTildes(suya))) {
+      // «Maestro en Gestión» con «Maestría en Salud» → «Maestro en Salud». Con
+      // otro nivel, la carrera entera, como siempre.
+      if (!grado || !nivel || nivelDe(base) !== nivelDe(sinTildes(nivel))) return comoElTitulo(suya);
+      return sinTildes(de) === sinTildes(escaparXml(tema)) ? titulo : `${grado} ${en} ${comoElTitulo(tema)}`;
+    }
+    if (grado) {
+      const iguales = [suya, tema].some((t) => sinTildes(de) === sinTildes(escaparXml(t)));
+      return iguales ? titulo : `${grado} ${en} ${comoElTitulo(tema)}`;
+    }
+    const esLaSuya = PROFESIONES.some(([profesion, de2]) => profesion.test(base) && de2.test(sinTildes(tema)));
+    return esLaSuya ? titulo : comoElTitulo(suya);
+  };
+  return `${delante}${nuevo()}${detras}`;
+}
+
 /**
  * «ASESOR:» sin nadie detrás, con el asesor del proyecto.
  *
@@ -766,6 +838,8 @@ function valorDeMarca(nombre, porDefecto, datos) {
   if (clave === 'GRADO') {
     const carrera = String(datos?.carrera ?? '').trim();
     if (!carrera) return porDefecto?.trim() ? porDefecto : PUNTOS;
+    const enLaLinea = gradoEnLaLinea(carrera, porDefecto);
+    if (enLaLinea) return enLaLinea;
     const ingeniero = gradoDeIngeniero(carrera, porDefecto);
     if (ingeniero) return ingeniero;
     // Un posgrado se dice entero: «Licenciada en Maestría en Docencia» no lo
@@ -778,6 +852,8 @@ function valorDeMarca(nombre, porDefecto, datos) {
   const campo = CAMPO_DE_MARCA[clave];
   const valor = campo ? datos?.[campo] : null;
   if (valor && campo === 'carrera') {
+    const enLaLinea = LINEA_DE_GRADO_RE.test(porDefecto ?? '') ? gradoEnLaLinea(valor, porDefecto) : null;
+    if (enLaLinea) return enLaLinea;
     const ingeniero = gradoDeIngeniero(valor, porDefecto);
     if (ingeniero) return ingeniero;
   }

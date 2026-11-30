@@ -33,6 +33,7 @@ const projectRepository = require('./project.repository');
 const almacen = require('./project.storage');
 const documento = require('./project.documento');
 const { repartir, comoUnCapitulo } = require('./project.avance');
+const figurasDelAvance = require('./project.figuras-avance');
 const skillService = require('../skills/skill.service');
 const { perfilDe } = require('../productos/producto.perfil');
 const { enSerie } = require('../../shared/utils/enSerie');
@@ -50,6 +51,30 @@ async function proyectoConLicencia(userId, productCode) {
   if (!conLicencia.includes(productCode)) return null;
   const actual = await projectRepository.buscar(userId, productCode);
   return actual ?? projectRepository.asegurar(userId, productCode);
+}
+
+/**
+ * Guarda las figuras del Word, para que salgan en su Word del método.
+ *
+ * Sin reemplazar se suman a las de antes, porque puede haber capítulos
+ * conservados que las usan; con el mismo título, gana la nueva. Un fallo aquí no
+ * estropea la subida: quedan las marcas, como antes.
+ */
+async function guardarFiguras(proyectoId, buffer, reemplazar) {
+  try {
+    const nuevas = figurasDelAvance.extraer(buffer);
+    if (nuevas.length === 0 && !reemplazar) return;
+    for (const { archivo, bytes } of nuevas) await almacen.guardarFigura(proyectoId, archivo, bytes);
+
+    const lista = nuevas.map(({ titulo, archivo }) => ({ titulo, archivo }));
+    const anteriores = reemplazar ? [] : ((await almacen.leerFigurasDeAvance(proyectoId)) ?? []);
+    await almacen.guardarFigurasDeAvance(proyectoId, [
+      ...lista,
+      ...anteriores.filter((f) => !figurasDelAvance.archivoDe(lista, f.titulo)),
+    ]);
+  } catch (error) {
+    logger.warn({ err: error, proyectoId }, 'No se pudieron guardar las figuras del avance');
+  }
 }
 
 /**
@@ -142,6 +167,7 @@ async function subirEnSuTurno({ userId, productCode, buffer, nombre, reemplazar 
     vaciadas,
   };
   await almacen.guardarFichaDeAvance(proyecto.id, ficha);
+  await guardarFiguras(proyecto.id, buffer, reemplazar);
   // Lo que escribió por su cuenta es la mejor muestra de su voz mientras no
   // haya un reporte de IA que diga qué párrafos son suyos de verdad.
   await redaccion.recordarVozDelAvance(proyecto.id, [...porFase.values()]);

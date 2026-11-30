@@ -46,6 +46,7 @@ const plantilla = require('./project.plantilla');
 const partesDePlantilla = require('./project.plantilla-partes');
 const plantillaAjustes = require('./project.plantilla-ajustes');
 const portadaAuto = require('./project.portada-auto');
+const figurasDelAvance = require('./project.figuras-avance');
 const auditoria = require('./project.auditoria');
 const documentoService = require('./documento.service');
 const avanceService = require('./avance.service');
@@ -1603,6 +1604,28 @@ async function figurasDeLaSesion(sesion, capitulos) {
       }
     } catch (error) {
       logger.warn({ err: error, sesion }, 'No se pudieron leer las figuras de la sesión de R');
+    }
+  }
+
+  // 3. Y lo que siga faltando, de las imágenes del Word que subió. Ahí el
+  //    nombre no sirve, lo inventó Claude: se busca por el título del rótulo.
+  const pendientes = nombres.filter((n) => !figuras.has(n));
+  if (pendientes.length > 0) {
+    try {
+      const delAvance = await almacen.leerFigurasDeAvance(sesion);
+      const titulos = new Map();
+      for (const c of capitulos) {
+        for (const [nombre, titulo] of documento.titulosDeFiguras(c.texto)) {
+          if (!titulos.has(nombre)) titulos.set(nombre, titulo);
+        }
+      }
+      for (const nombre of pendientes) {
+        const archivo = figurasDelAvance.archivoDe(delAvance, titulos.get(nombre));
+        const bytes = archivo && almacen.figuraValida(archivo) ? await almacen.leerFigura(sesion, archivo) : null;
+        if (bytes) figuras.set(nombre, bytes);
+      }
+    } catch (error) {
+      logger.warn({ err: error, sesion }, 'No se pudieron leer las figuras del avance subido');
     }
   }
 

@@ -76,7 +76,7 @@ const CAPITULO = [
 ].join('\n');
 
 /** El disco y la sesión de R, los dos falsos, para poder vaciarlos por separado. */
-const estado = { archivo: new Map(), sesion: new Map(), motorCaido: false };
+const estado = { archivo: new Map(), sesion: new Map(), motorCaido: false, delAvance: null };
 
 sustituir('../src/modules/projects/project.repository', {
   buscar: async () => ({
@@ -109,6 +109,7 @@ sustituir('../src/modules/projects/project.storage', {
   leerMaterial: async () => null,
   figuraValida: (nombre) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.png$/i.test(nombre),
   leerFigura: async (projectId, nombre) => estado.archivo.get(nombre) ?? null,
+  leerFigurasDeAvance: async () => estado.delAvance,
   guardarFigura: async (projectId, nombre, bytes) => {
     estado.archivo.set(nombre, bytes);
     return true;
@@ -151,6 +152,7 @@ test.beforeEach(() => {
   estado.archivo = new Map();
   estado.sesion = new Map();
   estado.motorCaido = false;
+  estado.delAvance = null;
 });
 
 test('la figura archivada se incrusta aunque la sesión de R ya no exista', async () => {
@@ -184,6 +186,17 @@ test('si solo está en la sesión, se incrusta Y se archiva para la próxima vez
   estado.sesion = new Map();
   const segunda = await wordConImagen();
   assert.equal(segunda.imagenes, 1, 'la segunda descarga ya no depende de la sesión');
+});
+
+test('la figura del Word que subió se incrusta por su título, aunque R esté apagado', async () => {
+  // El nombre de la marca lo inventó Claude; en el avance se llama de otra forma.
+  estado.archivo.set('avance-1.png', png(900, 450));
+  estado.delAvance = [{ titulo: 'Distribución de los puntajes.', archivo: 'avance-1.png' }];
+  estado.motorCaido = true;
+  assert.deepEqual(await wordConImagen(), { imagenes: 1, marca: false });
+
+  estado.delAvance = [{ titulo: 'Otra figura distinta', archivo: 'avance-1.png' }];
+  assert.deepEqual(await wordConImagen(), { imagenes: 0, marca: true });
 });
 
 test('sin figura en ninguna parte queda la marca, como antes', async () => {

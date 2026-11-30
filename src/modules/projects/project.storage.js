@@ -508,6 +508,20 @@ function rutaDeAvance(projectId) {
 const guardarFichaDeAvance = (projectId, ficha) => escribirJson(rutaDeAvance(projectId), ficha);
 const leerFichaDeAvance = (projectId) => leerJson(rutaDeAvance(projectId));
 
+/**
+ * Qué figura del avance es cada archivo guardado: `[{ titulo, archivo }]`.
+ *
+ * Aparte de la ficha: al quitar el avance se queda el texto de sus capítulos, y
+ * sus figuras también (ver `project.figuras-avance`).
+ */
+function rutaDeFigurasDeAvance(projectId) {
+  if (!SEGURO.test(projectId)) throw new Error('Identificador de proyecto no válido');
+  return path.join(env.capitulosDir, projectId, 'avance-figuras.json');
+}
+
+const guardarFigurasDeAvance = (projectId, lista) => escribirJson(rutaDeFigurasDeAvance(projectId), lista);
+const leerFigurasDeAvance = (projectId) => leerJson(rutaDeFigurasDeAvance(projectId));
+
 async function borrarFichaDeAvance(projectId) {
   try {
     await fs.unlink(rutaDeAvance(projectId));
@@ -602,6 +616,8 @@ module.exports = {
   borrarDocumento,
   guardarFichaDeAvance,
   leerFichaDeAvance,
+  guardarFigurasDeAvance,
+  leerFigurasDeAvance,
   borrarFichaDeAvance,
   guardar,
   leer,

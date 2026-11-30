@@ -223,6 +223,7 @@ let proyecto = null;
 const etapas = [];
 const textos = new Map();
 let ficha = null;
+const figuras = { guardadas: new Map(), lista: null };
 
 sustituir('../src/modules/projects/project.repository', {
   productosConLicencia: async () => ['METODO', 'INFORME_PRUEBA'],
@@ -248,6 +249,11 @@ sustituir('../src/modules/projects/project.storage', {
     ficha = f;
   },
   leerFichaDeAvance: async () => ficha,
+  guardarFigura: async (id, nombre, bytes) => figuras.guardadas.set(nombre, bytes),
+  guardarFigurasDeAvance: async (id, lista) => {
+    figuras.lista = lista;
+  },
+  leerFigurasDeAvance: async () => figuras.lista,
   borrarFichaDeAvance: async () => true,
   leerVoz: async () => voz,
   guardarVoz: async (id, v) => {
@@ -441,4 +447,32 @@ test('quitar un capítulo lo vacía y lo deja sin empezar; uno terminado sigue t
       ['discusion', undefined, 0],
     ],
   );
+});
+
+test('el avance guarda sus figuras con su título; sin reemplazar se suman y al reemplazar, no', async () => {
+  const PNG = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  const conFigura = (titulo, bytes) => {
+    const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+    const zip = new AdmZip(docx(['CAPÍTULO III: METODOLOGÍA', 'Enfoque cuantitativo.', `Figura 1. ${titulo}`]));
+    const xml = zip.readAsText('word/document.xml');
+    zip.updateFile('word/document.xml', Buffer.from(xml.replace('<w:sectPr/>', '<w:p><w:r><w:drawing><a:blip r:embed="rId1"/></w:drawing></w:r></w:p><w:sectPr/>')));
+    zip.addFile('word/media/image1.png', bytes);
+    zip.addFile('word/_rels/document.xml.rels', Buffer.from(`<Relationships><Relationship Id="rId1" Type="${R}/image" Target="media/image1.png"/></Relationships>`));
+    return zip.toBuffer();
+  };
+  const subir = (buffer, reemplazar = false) =>
+    servicio.subir({ userId: 'u1', productCode: 'METODO', nombre: 'a.docx', buffer, reemplazar });
+  proyecto = { id: 'p1', productCode: 'METODO', esquema: null, stages: [] };
+  figuras.lista = null;
+
+  await subir(conFigura('Precio', PNG));
+  await subir(conFigura('Bosque', Buffer.concat([PNG, Buffer.from([1])])));
+  assert.deepEqual(figuras.lista.map((f) => f.titulo), ['Bosque', 'Precio']);
+  assert.ok(figuras.lista.every((f) => figuras.guardadas.has(f.archivo)));
+
+  await subir(conFigura('Minas', PNG), true);
+  assert.deepEqual(figuras.lista.map((f) => f.titulo), ['Minas']);
 });

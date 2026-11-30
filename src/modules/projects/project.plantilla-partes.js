@@ -52,6 +52,22 @@ const { seccionPrincipal, seccionesDe } = require('./project.plantilla');
 const conEspaciosVisibles = (xml) =>
   String(xml).replace(/<w:t(?=[\s>])(?![^>]*xml:space)([^>]*)>/g, '<w:t xml:space="preserve"$1>');
 
+/**
+ * Un fragmento copiado, sin las marcas de los comentarios ni de las notas.
+ *
+ * El texto de un comentario vive en `word/comments.xml`, que no se copia. Si la
+ * marca viaja sola, señala un comentario que no existe y Word da el documento
+ * entero por dañado. Pasó el 30-nov-2026: el tesista subió como formato el Word
+ * que le devolvió su asesor, con un comentario en la carátula. Se quitan al
+ * leer la plantilla y también al aplicarla, por las que ya están guardadas. Las
+ * notas al pie y al final viven igual en otro archivo.
+ */
+const sinComentarios = (xml) =>
+  String(xml).replace(
+    /<w:(commentRangeStart|commentRangeEnd|commentReference|footnoteReference|endnoteReference)\b[^>]*?(?:\/>|>\s*<\/w:\1>)/g,
+    '',
+  );
+
 /** Lo más pequeño a lo que se achica el título del encabezado: 5,5 puntos. */
 const TAMANO_MINIMO_CABECERA = 11;
 
@@ -373,14 +389,41 @@ const MAXIMO_ELEMENTOS_SIN_SALTO = 60;
  * null.
  */
 function recortarPortada(cuerpo) {
-  const trozos = [];
   const hijos = hijosDelCuerpo(cuerpo);
+  const pagina = recortarPagina(hijos, 0);
+  if (pagina) return { trozos: pagina.trozos, segunda: segundaCaratula(hijos, pagina) };
+  return hijos.length > 0 && hijos.length <= MAXIMO_ELEMENTOS_SIN_SALTO ? { trozos: hijos, segunda: null } : null;
+}
 
-  for (const hijo of hijos) {
+/**
+ * Lo que sigue al salto dentro del mismo párrafo, hecho párrafo. Null si nada.
+ *
+ * En la de la UNAMAD el salto va delante de «UNIVERSIDAD NACIONAL…», en su
+ * mismo párrafo: sin esto la segunda carátula perdía su primera línea. Con un
+ * enlace, un control o un cuadro de texto por medio no se parte: cortar ahí
+ * dejaría etiquetas sin cerrar.
+ */
+function trasElSalto(parrafo, salto) {
+  if (/<w:(?:hyperlink|sdt|ins|del|smartTag|fldSimple|txbxContent)\b|<mc:AlternateContent\b/.test(parrafo)) return null;
+  const corrida = Math.max(parrafo.lastIndexOf('<w:r>', salto), parrafo.lastIndexOf('<w:r ', salto));
+  const inicio = parrafo.match(/^<w:p\b[^>]*>(?:<w:pPr>(?:(?!<\/w:pPr>)[\s\S])*<\/w:pPr>)?/)?.[0];
+  // Con texto delante del salto en la misma corrida, ese texto ya es de la primera hoja.
+  if (corrida <= 0 || !inicio || /<w:t\b/.test(parrafo.slice(corrida, salto))) return null;
+
+  const resto = parrafo.slice(corrida).replace(SALTO_DE_PAGINA_RE, '');
+  return /<w:t\b[^>]*>[^<]*\S|<w:(?:drawing|pict)\b/.test(resto) ? inicio + resto : null;
+}
+
+/** La página que empieza en `desde` y por dónde sigue el documento. Null si no acaba. */
+function recortarPagina(hijos, desde) {
+  const trozos = [];
+
+  for (let i = desde; i < hijos.length; i += 1) {
+    const hijo = hijos[i];
     const esParrafo = /^<w:p[\s>/]/.test(hijo);
 
     if (esParrafo && trozos.length > 0 && (SALTO_ANTES_RE.test(hijo) || TITULO_RE.test(hijo))) {
-      return trozos;
+      return { trozos, siguiente: i };
     }
 
     const salto = hijo.search(SALTO_DE_PAGINA_RE);
@@ -392,18 +435,65 @@ function recortarPortada(cuerpo) {
       } else {
         trozos.push(hijo.replace(SALTO_DE_PAGINA_RE, ''));
       }
-      return trozos;
+      return { trozos, siguiente: i + 1, resto: esParrafo ? trasElSalto(hijo, salto) : null };
     }
 
     if (/<w:sectPr\b/.test(hijo)) {
       trozos.push(hijo.replace(/<w:sectPr\b[\s\S]*?<\/w:sectPr>/g, ''));
-      return trozos;
+      return { trozos, siguiente: i + 1 };
     }
 
     trozos.push(hijo);
   }
 
-  return hijos.length > 0 && hijos.length <= MAXIMO_ELEMENTOS_SIN_SALTO ? trozos : null;
+  return null;
+}
+
+/** Cuántas líneas de la segunda hoja tienen que ser iguales a las de la primera. */
+const LINEAS_IGUALES_MINIMAS = 0.7;
+
+/** Las líneas con texto de una hoja, con los espacios juntos. */
+const lineasConTexto = (xml) =>
+  [...xml.matchAll(PARRAFO_INTERIOR_RE)]
+    .map((m) => m[0].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+
+/**
+ * La segunda carátula, si la facultad pide dos (así la UNAMAD).
+ *
+ * La segunda hoja repite la primera con otro logo, y a veces es la única que
+ * trae el asesor. Solo cuenta como carátula si empieza por la misma línea y casi
+ * todas las demás son iguales: la hoja de después suele ser la dedicatoria o el
+ * índice, y de eso no se copia nada.
+ */
+function segundaCaratula(hijos, primera) {
+  const siguen = hijos.slice(primera.siguiente);
+  const segunda = recortarPagina(primera.resto ? [primera.resto, ...siguen] : siguen, 0);
+  if (!segunda || !/^<w:p[\s>]/.test(segunda.trozos[0] ?? '') || /^<w:p\b[^>]*\/>/.test(segunda.trozos[0])) return null;
+
+  const unas = lineasConTexto(primera.trozos.join(''));
+  const otras = lineasConTexto(segunda.trozos.join(''));
+  if (otras.length < 4 || unas[0] !== otras[0]) return null;
+  if (otras.filter((l) => unas.includes(l)).length / otras.length < LINEAS_IGUALES_MINIMAS) return null;
+  return segunda.trozos;
+}
+
+/** El primer párrafo del fragmento, con salto de página delante y en su sitio dentro de pPr. */
+function enOtraHoja(xml) {
+  return xml.replace(/^<w:p\b[^>]*>(?:<w:pPr\/>|<w:pPr>(?:<w:pStyle\b[^>]*\/>)?(?:<w:keepNext\b[^>]*\/>)?(?:<w:keepLines\b[^>]*\/>)?)?/, (inicio) => {
+    if (inicio.endsWith('<w:pPr/>')) return inicio.replace('<w:pPr/>', '<w:pPr><w:pageBreakBefore/></w:pPr>');
+    if (inicio.includes('<w:pPr>')) return `${inicio}<w:pageBreakBefore/>`;
+    return `${inicio}<w:pPr><w:pageBreakBefore/></w:pPr>`;
+  });
+}
+
+/** La portada con su segunda carátula detrás, en otra hoja. */
+function conSegunda(portada, segunda) {
+  const rels = [...portada.rels];
+  for (const rel of segunda.rels) if (!rels.some((r) => r.id === rel.id)) rels.push(rel);
+  // Si el párrafo ya traía el salto, no se repite.
+  const limpia = segunda.xml.replace(/^(<w:p\b[^>]*>(?:(?!<\/w:p>)[\s\S])*?)<w:pageBreakBefore\b[^>]*\/>/, '$1');
+  return { ...portada, xml: portada.xml + enOtraHoja(limpia), rels, hojas: 2 };
 }
 
 /** Los espacios de nombres de la raíz, para declararlos donde vaya la portada. */
@@ -474,7 +564,7 @@ function extraer(buffer) {
     const relsDeLaParte = leerRelaciones(
       texto(path.posix.join(path.posix.dirname(ruta), '_rels', `${path.posix.basename(ruta)}.rels`)),
     );
-    const recogido = recoger(xml, relsDeLaParte, zip, partes.medios);
+    const recogido = recoger(sinComentarios(xml), relsDeLaParte, zip, partes.medios);
     if (recogido) (m[1] === 'header' ? partes.encabezados : partes.pies)[tipo] = recogido;
   }
 
@@ -487,21 +577,32 @@ function extraer(buffer) {
   const apertura = documento.match(/<w:body\b[^>]*>/);
   if (apertura && finDelCuerpo !== -1) {
     const cuerpo = documento.slice(apertura.index + apertura[0].length, finDelCuerpo);
-    const trozos = recortarPortada(cuerpo);
+    const recorte = recortarPortada(cuerpo);
 
-    if (trozos) {
-      const xml = trozos.join('');
+    if (recorte) {
+      const xml = sinComentarios(recorte.trozos.join(''));
+      const xmlSegunda = recorte.segunda ? sinComentarios(recorte.segunda.join('')) : '';
       const plano = xml.replace(/<[^>]+>/g, '');
 
       if (plano.trim() !== '' && xml.length <= MAXIMO_PORTADA) {
         const recogido = recoger(xml, relaciones, zip, partes.medios);
+        const segunda =
+          recogido && xmlSegunda && xml.length + xmlSegunda.length <= MAXIMO_PORTADA
+            ? recoger(xmlSegunda, relaciones, zip, partes.medios)
+            : null;
         if (recogido) {
           const portada = { ...recogido, espacios: espaciosDe(documento) };
           // Con marcas escritas a mano, lista. Sin ellas, candidata: la
           // detección automática busca dónde van los datos, y si no los
           // encuentra no se guarda (ver `project.portada-auto`).
-          if (new RegExp(MARCA_RE.source).test(plano)) partes.portada = portada;
-          else partes.portadaCandidata = portada;
+          const conMarcas = (texto) => new RegExp(MARCA_RE.source).test(texto.replace(/<[^>]+>/g, ''));
+          if (conMarcas(xml)) {
+            partes.portada = segunda && conMarcas(segunda.xml) ? conSegunda(portada, segunda) : portada;
+            // La segunda que no se usa no deja sus imágenes guardadas.
+            if (segunda) podarMedios(partes);
+          } else {
+            partes.portadaCandidata = segunda ? { ...portada, segunda } : portada;
+          }
         }
       }
     }
@@ -522,6 +623,7 @@ function podarMedios(partes) {
   Object.values(partes.pies ?? {}).forEach(anotar);
   anotar(partes.portada);
   anotar(partes.portadaCandidata);
+  anotar(partes.portadaCandidata?.segunda);
 
   for (const nombre of Object.keys(partes.medios ?? {})) {
     if (!usadas.has(nombre)) delete partes.medios[nombre];
@@ -600,6 +702,63 @@ function autorCorto(nombre) {
   return `${apellido}, ${palabras[0].charAt(0)}.`;
 }
 
+/**
+ * «INGENIERO FORESTAL» con la carrera «Ingeniería Forestal» → «INGENIERO FORESTAL».
+ *
+ * El proyecto guarda la CARRERA y la carátula pide el GRADO. Con «PARA OPTAR AL
+ * TÍTULO PROFESIONAL DE INGENIERO FORESTAL», poner la carrera tal cual dejaba
+ * «…PROFESIONAL DE Ingeniería Forestal» (30-nov-2026). Si es la misma, se queda
+ * lo de la plantilla; si es otra ingeniería, se cambia solo la especialidad,
+ * salvo que haya que pasarla al masculino («Ingeniería Química» no da
+ * «INGENIERO QUÍMICA», y «Mecánica Eléctrica» es «Mecánico Electricista»). Ahí,
+ * sin un grado de ingeniero en la plantilla o con una carrera que no es
+ * ingeniería, null: se hace lo de siempre.
+ */
+function gradoDeIngeniero(carrera, porDefecto) {
+  const grado = /^\s*(ingenier[oa])\s+(.+?)\s*$/i.exec(String(porDefecto ?? ''));
+  const suya = /^\s*ingenier[ií]a\s+(.+?)\s*$/i.exec(escaparXml(carrera));
+  if (!grado || !suya) return null;
+
+  const igualar = (texto) =>
+    texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/^(?:en|de)\s+/, '').replace(/\s+/g, ' ');
+  if (igualar(grado[2]) === igualar(suya[1])) return porDefecto;
+  const enFemenino = !/^(?:de|en)\s/i.test(suya[1]) && /\p{L}{3,}as?(?!\p{L})/iu.test(suya[1]);
+  if (/o$/i.test(grado[1]) && enFemenino) return null;
+
+  const enMayusculas = grado[1] === grado[1].toUpperCase();
+  return `${grado[1]} ${enMayusculas ? escaparXml(String(carrera).trim().replace(/^ingenier[ií]a\s+/i, '').toLocaleUpperCase('es')) : suya[1]}`;
+}
+
+/**
+ * «ASESOR:» sin nadie detrás, con el asesor del proyecto.
+ *
+ * La detección pone una marca donde hay un nombre de ejemplo; en una carátula
+ * con la etiqueta vacía no hay qué marcar, y el dato no salía aunque el proyecto
+ * lo tuviera. Solo si debajo viene ya el lugar y el año, o nada: si hay otra
+ * línea, puede ser el nombre.
+ */
+function conAsesorEnBlanco(xml, asesor) {
+  if (!String(asesor ?? '').trim()) return xml;
+  const textoDe = (parrafo) =>
+    [...parrafo.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g)].map((t) => t[1]).join('').trim();
+  const textos = [...xml.matchAll(PARRAFO_INTERIOR_RE)].map((m) => textoDe(m[0]));
+
+  let i = -1;
+  return xml.replace(PARRAFO_INTERIOR_RE, (parrafo) => {
+    i += 1;
+    if (!/^asesora?\s*:$/i.test(textos[i])) return parrafo;
+    const siguiente = textos.slice(i + 1).find(Boolean);
+    if (siguiente && !/(?:19|20)\d{2}$/.test(siguiente)) return parrafo;
+
+    const fin = parrafo.lastIndexOf('</w:t>');
+    const inicio = parrafo.lastIndexOf('>', fin - 1) + 1;
+    const etiqueta = parrafo.slice(inicio, fin).trimEnd();
+    return (
+      `${parrafo.slice(0, inicio)}${etiqueta} ${escaparXml(String(asesor).trim())}${parrafo.slice(fin)}`
+    );
+  });
+}
+
 function valorDeMarca(nombre, porDefecto, datos) {
   const clave = nombre.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
   if (clave === 'ANO' || clave === 'ANIO') return String(new Date().getFullYear());
@@ -607,6 +766,8 @@ function valorDeMarca(nombre, porDefecto, datos) {
   if (clave === 'GRADO') {
     const carrera = String(datos?.carrera ?? '').trim();
     if (!carrera) return porDefecto?.trim() ? porDefecto : PUNTOS;
+    const ingeniero = gradoDeIngeniero(carrera, porDefecto);
+    if (ingeniero) return ingeniero;
     // Un posgrado se dice entero: «Licenciada en Maestría en Docencia» no lo
     // escribe nadie. Un pregrado conserva el grado de la plantilla.
     if (/^(?:maestr|m[aá]ster|doctor|segunda especialidad|especialidad)/i.test(carrera)) return escaparXml(carrera);
@@ -616,6 +777,10 @@ function valorDeMarca(nombre, porDefecto, datos) {
 
   const campo = CAMPO_DE_MARCA[clave];
   const valor = campo ? datos?.[campo] : null;
+  if (valor && campo === 'carrera') {
+    const ingeniero = gradoDeIngeniero(valor, porDefecto);
+    if (ingeniero) return ingeniero;
+  }
   if (valor) return escaparXml(String(valor));
   return porDefecto?.trim() ? porDefecto : PUNTOS;
 }
@@ -804,7 +969,7 @@ function aplicar(buffer, partes, datos = {}) {
       // ejemplo se cambiaron por {{TITULO}} y {{AUTORCORTO}} al subirla.
       escribir(
         `word/${nombre}`,
-        rellenarMarcas(ajustarTituloDeCabecera(conEspaciosVisibles(parte.xml), parte.largoDelTitulo, datos.tema), datos),
+        rellenarMarcas(ajustarTituloDeCabecera(conEspaciosVisibles(sinComentarios(parte.xml)), parte.largoDelTitulo, datos.tema), datos),
       );
       if (parte.rels.length > 0) {
         for (const rel of parte.rels) if (!rel.externo) copiarMedio(rel.target);
@@ -861,19 +1026,29 @@ function aplicar(buffer, partes, datos = {}) {
         anadirRel({ ...rel, id });
       }
 
-      const xml = rellenarMarcas(
-        conEspaciosVisibles(
-          partes.portada.xml.replace(ATRIBUTO_REL_RE, (atributo, clase, id) =>
-            nuevos.has(id) ? `r:${clase}="${nuevos.get(id)}"` : atributo,
+      const xml = conAsesorEnBlanco(
+        rellenarMarcas(
+          conEspaciosVisibles(
+            sinComentarios(partes.portada.xml).replace(ATRIBUTO_REL_RE, (atributo, clase, id) =>
+              nuevos.has(id) ? `r:${clase}="${nuevos.get(id)}"` : atributo,
+            ),
           ),
+          datos,
         ),
-        datos,
+        datos.asesor,
       );
 
-      const despues = partes.portadaSinCabecera
+      // Con dos carátulas, la segunda ya no es «primera página»: sin sección
+      // propia salía con nuestro número. Si la plantilla trae encabezado (el
+      // logo de la facultad), se respeta lo que hacía.
+      const despues = partes.portadaSinCabecera || (partes.portada.hojas > 1 && !r.encabezado)
         ? conSeccionPropia(documento.slice(final), documento)
         : documento.slice(final);
-      const portada = conEtiquetaDeAutor(compactarHuecos(xml, alturaDeMas(partes, datos)), datos.nombre);
+      const portada = conEtiquetaDeAutor(
+        // Con dos carátulas, cada una necesita ganar lo mismo.
+        compactarHuecos(xml, alturaDeMas(partes, datos) * (partes.portada.hojas ?? 1)),
+        datos.nombre,
+      );
 
       documento = conEspacios(documento.slice(0, inicio) + portada + despues, partes.portada.espacios);
     }
@@ -900,6 +1075,7 @@ module.exports = {
   rellenarMarcas,
   autorCorto,
   podarMedios,
+  conSegunda,
   MARCA_PORTADA,
   PARRAFO_INTERIOR_RE,
 };

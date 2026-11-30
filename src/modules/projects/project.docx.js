@@ -70,6 +70,7 @@ const indice = require('./project.indice');
 const esquema = require('./project.esquema');
 const { deLaSintaxisDelMotor } = require('./project.marcas');
 const { renumerarRotulos } = require('./project.numeracion');
+const { sinMatrizRepetida } = require('./project.matriz-repetida');
 
 /** Interlineado doble, en las unidades de OOXML (240 = sencillo). */
 const DOBLE = 480;
@@ -727,6 +728,23 @@ function figurasDe(texto) {
     }
   }
   return archivos;
+}
+
+/** De cada archivo de figura que pide un capítulo, el título de su rótulo. */
+function titulosDeFiguras(texto) {
+  const titulos = new Map();
+  for (const bruto of bloquesDe(texto)) {
+    const lineas = bruto
+      .trim()
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+    if (lineas.length === 0 || !FIGURA_RE.test(lineas[0])) continue;
+    const marca = lineas.findIndex((l) => MARCA_FIGURA_RE.test(l));
+    const archivo = marca > 1 ? archivoDeMarca(lineas[marca]) : null;
+    if (archivo && !titulos.has(archivo)) titulos.set(archivo, sinEnfasis(lineas.slice(1, marca).join(' ')));
+  }
+  return titulos;
 }
 
 /** La imagen, a lo ancho que quepa. Null si esos bytes no son un PNG. */
@@ -1428,7 +1446,9 @@ async function armar({
               }),
             ]
           : portada({ tema, carrera, universidad, nombre, asesor, hoy, conLogo: paginasDeTesis, rotuloAutor, modalidad })),
-    ...(paginasDeTesis ? paginasPreliminares() : []),
+    // Con la carátula de su facultad, no: las hojas que piden las pone su
+    // reglamento, y salían el jurado y «Texto.» donde no iban (30-nov-2026).
+    ...(paginasDeTesis && !partes?.portada ? paginasPreliminares() : []),
     ...(manuscrito
       ? []
       : [
@@ -1505,6 +1525,10 @@ async function armar({
           : c,
       ),
   ];
+  // La matriz de consistencia que está en el capítulo y en el anexo, solo en el anexo.
+  sinMatrizRepetida(delCuerpo, anexos).forEach((c, i) => {
+    delCuerpo[i] = c;
+  });
   // Con los anexos ya al final, las tablas y figuras se numeran por orden de
   // aparición: las del Anexo 1 del Capítulo I salían como Tablas 1 a 4 detrás
   // de la 5, 6… del cuerpo (ver `project.numeracion`).
@@ -2000,6 +2024,7 @@ module.exports = {
   tablaApa,
   anchosDeColumna,
   figurasDe,
+  titulosDeFiguras,
   dimensionesPng,
   ANCHO_MAXIMO,
   // Lo usa también el informe de R (`r.informe`): misma lista, misma maqueta.

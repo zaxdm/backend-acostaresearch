@@ -217,6 +217,30 @@ function comoMarkdown(parrafo, bajar = 0) {
   return texto;
 }
 
+/** «…», «......», «______»: el hueco que deja una plantilla para escribir. */
+const HUECO_DE_PLANTILLA = /^[.…·_\-–—\s]*[.…_]{2,}[.…·_\-–—\s]*$|^\s*…+\s*$/;
+/** Con menos palabras que esto, aparte de títulos y huecos, no hay nada escrito. */
+const MINIMO_ESCRITO = 40;
+
+/**
+ * ¿Es este capítulo la plantilla de su facultad, sin escribir?
+ *
+ * «3.1. Tipo de estudio», «……», «3.2. Diseño», «……»: se guardaba como si fuera
+ * su Metodología y salía así en el Word (30-nov-2026). Tienen que ser dos huecos
+ * o más y casi nada escrito aparte de los títulos; un capítulo corto de verdad
+ * no tiene huecos.
+ */
+function soloPlantilla(texto) {
+  const lineas = String(texto).split('\n').map((l) => l.trim()).filter(Boolean);
+  if (lineas.filter((l) => HUECO_DE_PLANTILLA.test(l)).length < 2) return false;
+  const escritas = lineas
+    .filter((l) => !HUECO_DE_PLANTILLA.test(l))
+    // Un título numerado es corto y no acaba en punto: «1. La población fue de 120 alumnos.» es texto.
+    .filter((l) => !/^#{1,4}\s/.test(l))
+    .filter((l) => !(/^\d+(?:\.\d+)*\.?\s+\S/.test(l) && palabras(l) <= 14 && !/[.;]$/.test(l)));
+  return palabras(escritas.join(' ')) < MINIMO_ESCRITO;
+}
+
 /**
  * Reparte los párrafos del Word (los de `project.documento.leer`) entre las fases.
  *
@@ -284,6 +308,10 @@ function repartir(parrafos, { catalogo = [], esquema = null, tipo = 'tesis' } = 
       continue;
     }
     anadir(actual, comoMarkdown(parrafo, bajar));
+  }
+
+  for (const [fase, texto] of porFase) {
+    if (soloPlantilla(texto)) porFase.delete(fase);
   }
 
   return { porFase, sinUbicar };

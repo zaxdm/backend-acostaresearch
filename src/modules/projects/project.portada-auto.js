@@ -551,6 +551,57 @@ function marcarCabeceras(partes, tituloDeEjemplo) {
 }
 
 /**
+ * Los datos de la segunda carátula, sacados de los de la primera.
+ *
+ * Aparte y no con las dos juntas: `validar` borra un segundo título o un
+ * segundo autor, y la segunda carátula se quedaba en blanco. Una línea igual a
+ * otra de la primera lleva los mismos datos; en las demás —la del asesor, que a
+ * veces solo está en esta— miran las reglas.
+ */
+function camposDeLaSegunda(campos, lineas, segundas) {
+  const copiados = [];
+  for (const linea of segundas) {
+    const misma = lineas.find((l) => l.texto.trim() === linea.texto.trim());
+    if (!misma) continue;
+    for (const c of campos) {
+      if (c.linea === misma.linea) copiados.push({ ...c, linea: linea.linea });
+    }
+  }
+  const cubiertas = new Set(
+    segundas.filter((s) => lineas.some((l) => l.texto.trim() === s.texto.trim())).map((s) => s.linea),
+  );
+  return [...copiados, ...validar(clasificarConReglas(segundas), segundas).filter((c) => !cubiertas.has(c.linea))];
+}
+
+/**
+ * La portada ya marcada, con su segunda carátula si también se pudo marcar.
+ *
+ * Si en la segunda falta un dato que la primera sí tiene, o si le queda una línea
+ * distinta en la que no se reconoció ningún dato («Coasesor: …»), no se usa:
+ * podría salir con el título o el nombre de otra persona.
+ */
+function conSegundaCaratula({ segunda, ...portada }, { campos, lineas, puestos }) {
+  if (!segunda) return { portada, puestos };
+  const segundas = lineasDe(segunda.xml);
+  const suyos = camposDeLaSegunda(campos, lineas, segundas);
+  const marcada = marcar(segunda.xml, suyos);
+  // El asesor no cuenta entre los que faltan si la segunda no lo nombra.
+  const nombraAsesor = segundas.some((l) => /asesor/i.test(l.texto));
+  const exigidos = puestos.filter((c) => c !== 'asesor' || nombraAsesor);
+  const sinReconocer = segundas.some(
+    (s) =>
+      !lineas.some((l) => l.texto.trim() === s.texto.trim()) &&
+      !ETIQUETA_RE.test(s.texto) &&
+      !suyos.some((c) => c.linea === s.linea),
+  );
+  if (sinReconocer || !exigidos.every((c) => marcada.puestos.includes(c))) return { portada, puestos };
+  return {
+    portada: partesDePlantilla.conSegunda(portada, { ...segunda, xml: marcada.xml }),
+    puestos: ORDEN_CON_INFORME.filter((c) => puestos.includes(c) || marcada.puestos.includes(c)),
+  };
+}
+
+/**
  * Convierte la portada candidata en una con marcas, o la descarta.
  *
  * `clasificar` existe para las pruebas. Nunca lanza: si todo falla, la portada
@@ -604,8 +655,9 @@ async function prepararPortada(partes, { clasificar = clasificarConGemini, tipo 
 
   const { xml, puestos } = marcar(candidata.xml, campos);
   if (puestos.some((c) => bastan.includes(c))) {
-    partes.portada = { ...candidata, xml };
-    partes.camposDePortada = puestos;
+    const completa = conSegundaCaratula({ ...candidata, xml }, { campos, lineas, puestos });
+    partes.portada = completa.portada;
+    partes.camposDePortada = completa.puestos;
   } else {
     partes.portadaSinMarcas = true;
   }

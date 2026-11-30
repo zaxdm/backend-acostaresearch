@@ -1,0 +1,35 @@
+# Registro de accesos de api.acostaresearch.com. Se importa DENTRO de su bloque
+# en /etc/caddy/Caddyfile:  import /etc/caddy/accesos-api.caddy
+#
+# Sirve para saber si una petición llegó a Caddy y qué se le respondió.
+#
+# Hay claves en las rutas (/mcp/<token>, /p/<clave>, /s/<código>) y en los
+# parámetros: de la dirección solo se guarda el comienzo conocido, y las
+# cabeceras se borran enteras. De ellas solo se añaden las dos que identifican
+# a la sonda. La IP se guarda recortada.
+#
+# Tope: el archivo en uso (10 MB) más 5 anteriores comprimidos, 14 días como mucho.
+#
+# OJO: validar siempre como el usuario caddy. `caddy validate` abre el archivo
+# del registro; como root lo crearía de root y Caddy no podría escribir en él.
+#   sudo -u caddy caddy validate --config /etc/caddy/Caddyfile
+log {
+	output file /var/log/caddy/accesos-api.log {
+		mode 0640
+		roll_size 10MiB
+		roll_keep 5
+		roll_keep_for 336h
+	}
+	format filter {
+		request>uri regexp `(?s)^(/api/v1/health/bd|/api/v1/health|/api/v1|/mcp|/p|/s)?.*$` "$1"
+		request>headers delete
+		resp_headers delete
+		request>remote_ip ip_mask 24 48
+		request>client_ip ip_mask 24 48
+		wrap json {
+			time_format rfc3339_nano
+		}
+	}
+}
+log_append agente {http.request.header.User-Agent}
+log_append cf_ray {http.request.header.Cf-Ray}

@@ -6,9 +6,11 @@
  * El vigilante de la base del backend (`lib/vigiaBase`) cubre la base; este,
  * todo lo demás.
  *
- * Cada 5 minutos pide cada dirección, con un segundo intento a los 10 s para
- * no despertar a nadie por un parpadeo de red. El estado de cada una se guarda
- * en KV para avisar tres cosas, y solo esas:
+ * Cada 5 minutos pide cada dirección. Si falla, la vuelve a pedir hasta 3 veces,
+ * con 25 s de espera entre intentos, para no despertar a nadie por un parpadeo
+ * de red: una caída se confirma entre 75 y 115 s después del primer fallo. Si se
+ * recupera antes no avisa, pero queda en los registros del Worker. El estado de
+ * cada una se guarda en KV para avisar tres cosas, y solo esas:
  *
  *  · que se cayó (prioridad máxima);
  *  · que sigue caída, una vez cada 30 minutos;
@@ -24,7 +26,8 @@ const OBJETIVOS = [
 ];
 
 const TIEMPO_LIMITE_MS = 10_000;
-const REINTENTO_MS = 10_000;
+const REINTENTO_MS = 25_000;
+const REINTENTOS = 3;
 const REPETIR_AVISO_MS = 30 * 60 * 1000;
 
 async function responde(url) {
@@ -40,11 +43,18 @@ async function responde(url) {
   }
 }
 
-async function comprobar(url) {
-  const primero = await responde(url);
-  if (!primero) return null;
-  await new Promise((r) => setTimeout(r, REINTENTO_MS));
-  return responde(url);
+async function comprobar({ clave, url }) {
+  const fallos = [];
+  for (let intento = 0; intento <= REINTENTOS; intento += 1) {
+    if (intento > 0) await new Promise((r) => setTimeout(r, REINTENTO_MS));
+    const fallo = await responde(url);
+    if (!fallo) {
+      if (fallos.length) console.warn('vigía: fallo pasajero', { objetivo: clave, fallos });
+      return null;
+    }
+    fallos.push(fallo);
+  }
+  return fallos.at(-1);
 }
 
 async function avisar(env, { titulo, mensaje, prioridad, etiquetas }) {
@@ -78,7 +88,7 @@ async function avisar(env, { titulo, mensaje, prioridad, etiquetas }) {
 const minutos = (ms) => Math.max(1, Math.round(ms / 60000));
 
 async function vigilar(objetivo, env, ahora) {
-  const fallo = await comprobar(objetivo.url);
+  const fallo = await comprobar(objetivo);
   const guardado = await env.ESTADO.get(objetivo.clave, { type: 'json', cacheTtl: 30 });
 
   // Los estados anteriores sin «avisado» se consideran ya notificados.

@@ -114,12 +114,50 @@ test('también parte con la marca [APARTE]', () => {
   assert.deepEqual(textos(salida.buffer), ['Uno.', 'Dos.']);
 });
 
-test('no reescribe un párrafo con un campo de Zotero, un hipervínculo o una imagen', () => {
-  const campo =
-    '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> ADDIN ZOTERO_ITEM </w:instrText></w:r>' +
-    '<w:r><w:fldChar w:fldCharType="separate"/></w:r>' + r('(Tinto, 1975)') + '<w:r><w:fldChar w:fldCharType="end"/></w:r>';
-  const conCampo = p(r('La deserción crece '), campo, r('.'));
-  assert.match(reescritura.probar(docx(conCampo), 1, 'Crece la deserción (Tinto, 1975).').motivo, /campo/);
+const campoZotero = (visible, codigo = 'ZOTERO_ITEM CSL_CITATION {&quot;id&quot;:1}') =>
+  '<w:r><w:fldChar w:fldCharType="begin"/></w:r>' +
+  `<w:r><w:instrText xml:space="preserve"> ADDIN ${codigo} </w:instrText></w:r>` +
+  '<w:r><w:fldChar w:fldCharType="separate"/></w:r>' +
+  r(visible) +
+  '<w:r><w:fldChar w:fldCharType="end"/></w:r>';
+
+test('reescribe un párrafo con citas de Zotero y deja cada campo entero donde va su cita', () => {
+  const cuerpo = p(
+    r('Asimismo, la deserción universitaria constituye un fenómeno complejo '),
+    campoZotero('[1]', 'ZOTERO_ITEM CSL_CITATION {&quot;id&quot;:1}'),
+    r(' y multicausal '),
+    campoZotero('[2]', 'ZOTERO_ITEM CSL_CITATION {&quot;id&quot;:2}'),
+    r('.'),
+  );
+  const ref = textos(docx(cuerpo))[0];
+  assert.equal(ref, 'Asimismo, la deserción universitaria constituye un fenómeno complejo [1] y multicausal [2].');
+  assert.equal(reescritura.bloqueados(docx(cuerpo)).size, 0);
+
+  // Claude cambia el orden: las citas viajan con su afirmación.
+  const salida = reescribir(cuerpo, 1, 'La deserción universitaria tiene muchas causas [2] y es compleja [1].');
+  assert.deepEqual(salida.saltados, []);
+  assert.deepEqual(textos(salida.buffer), ['La deserción universitaria tiene muchas causas [2] y es compleja [1].']);
+
+  const xml = parte(salida.buffer);
+  // Cada campo sigue siendo un campo, con su código intacto, y en el orden nuevo.
+  assert.equal((xml.match(/w:fldCharType="begin"/g) ?? []).length, 2);
+  assert.equal((xml.match(/w:fldCharType="end"/g) ?? []).length, 2);
+  assert.ok(xml.indexOf('{&quot;id&quot;:2}') < xml.indexOf('{&quot;id&quot;:1}'));
+  assert.ok(xml.includes(campoZotero('[2]', 'ZOTERO_ITEM CSL_CITATION {&quot;id&quot;:2}')));
+});
+
+test('rechaza el texto nuevo que pierde una cita de Zotero', () => {
+  const cuerpo = p(r('La deserción crece '), campoZotero('(Tinto, 1975)'), r('.'));
+  assert.equal(reescritura.probar(docx(cuerpo), 1, 'Crece la deserción (Tinto, 1975).').motivo, null);
+  assert.match(reescritura.probar(docx(cuerpo), 1, 'Crece la deserción.').motivo, /perdió la cita «\(Tinto, 1975\)»/);
+});
+
+test('no reescribe un campo que sigue en otro párrafo, un hipervínculo o una imagen', () => {
+  const abierto =
+    '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> ADDIN ZOTERO_BIBL </w:instrText></w:r>' +
+    '<w:r><w:fldChar w:fldCharType="separate"/></w:r>' + r('[1] Tinto, V. Dropout.');
+  const conCampo = p(abierto);
+  assert.match(reescritura.probar(docx(conCampo), 1, '[1] Tinto, V. Dropout.').motivo, /campo/);
 
   const conEnlace = p(r('Ver '), `<w:hyperlink r:id="rId5">${r('el informe')}</w:hyperlink>`);
   assert.match(reescritura.probar(docx(conEnlace), 1, 'Ver el informe.').motivo, /hipervínculo/);

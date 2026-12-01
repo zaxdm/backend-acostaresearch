@@ -26,13 +26,24 @@
  * lo de alrededor, y las llamadas a nota, marcadores y comentarios —que no son
  * texto— quedan detrás de la última palabra que seguía igual antes de ellas.
  *
+ * LAS CITAS DE ZOTERO Y MENDELEY
+ * ------------------------------
+ * Un campo entero —de `begin` a `end`, con lo que enseña— viaja como una pieza
+ * cerrada: no se rehace por dentro, y Zotero lo sigue reconociendo y
+ * actualizando. Lo que enseña («[1]», «(Tinto, 1975)») tiene que venir tal cual
+ * en el texto nuevo, y donde venga es donde vuelve el campo. Así la cita sigue
+ * pegada a su afirmación aunque la frase cambie de orden.
+ *
+ * Antes el párrafo entero se rechazaba, y con una tesis citada con Zotero eso
+ * era casi todo el capítulo: no se podía ni humanizar ni levantar una
+ * observación.
+ *
  * QUÉ NO SE TOCA
  * --------------
- * Un párrafo con campos (citas de Zotero o Mendeley, referencias cruzadas),
- * hipervínculos, imágenes, ecuaciones, controles de contenido o control de
- * cambios no se reescribe: rehacer su texto a partir de las palabras rompería
- * lo que esas piezas guardan dentro. Se dice por qué y el tesista lo cambia en
- * su Word.
+ * Un párrafo con hipervínculos, imágenes, ecuaciones, controles de contenido,
+ * control de cambios o un campo que empieza en otro párrafo no se reescribe:
+ * rehacer su texto a partir de las palabras rompería lo que esas piezas
+ * guardan dentro. Se dice por qué y el tesista lo cambia en su Word.
  *
  * CON `conservarObjetos`, QUE PIDE LA TRADUCCIÓN
  * ----------------------------------------------
@@ -139,6 +150,83 @@ const MOTIVOS = {
   'w:sym': 'lleva un símbolo especial',
 };
 
+const abreCampo = (xml) => /w:fldCharType="begin"/.test(xml);
+
+/** Lo que enseña un campo en la página: el texto de sus `w:t`, sin el código de `w:instrText`. */
+const textoVisible = (xml) =>
+  [...xml.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g)].map((m) => documento.desescapar(m[1])).join('');
+
+/** Dentro de una cita, el control de cambios sí impide: hay dos versiones de la cita y no nos toca elegir. */
+const CAMBIOS_EN_EL_CAMPO = /<w:(ins|del|moveFrom|moveTo|delText)\b/;
+
+/**
+ * Un campo complejo entero, desde la corrida que lo abre hasta la que lo
+ * cierra, con los campos que lleve dentro. Si no se cierra en este párrafo
+ * —la bibliografía de Zotero ocupa varios— no se puede mover como una pieza.
+ */
+function campoEntero(desde, bloque, piezas) {
+  let profundidad = 0;
+  let j = desde;
+  while (j < piezas.length - 1) {
+    if (piezas[j][0] !== '<') {
+      j += 1;
+      continue;
+    }
+    const { xml, hasta } = bloque(j);
+    if (CAMBIOS_EN_EL_CAMPO.test(xml)) throw new NoReescribible(MOTIVOS['w:ins']);
+    profundidad += (xml.match(/w:fldCharType="begin"/g) ?? []).length;
+    profundidad -= (xml.match(/w:fldCharType="end"/g) ?? []).length;
+    j = hasta;
+    if (profundidad <= 0) return { xml: piezas.slice(desde, j).join(''), hasta: j };
+  }
+  throw new NoReescribible(MOTIVOS['w:fldChar']);
+}
+
+/**
+ * Saca del texto nuevo lo que enseña cada cita, y apunta dónde iba.
+ *
+ * Se buscan en su orden, cada una detrás de la anterior; si Claude cambió el
+ * orden de las frases, se busca en todo el texto. Lo que no aparece es una cita
+ * que se perdió, y eso no se acepta: borrarla del Word sería quitarle una
+ * fuente al tesista sin que él lo decida.
+ */
+function sacarCampos(texto, anclas) {
+  const tomados = [];
+  const libre = (a, b) => tomados.every((t) => b <= t.desde || a >= t.hasta);
+  const buscar = (campo, desde) => {
+    for (let k = texto.indexOf(campo, desde); k !== -1; k = texto.indexOf(campo, k + 1)) {
+      if (libre(k, k + campo.length)) return k;
+    }
+    return -1;
+  };
+
+  let cursor = 0;
+  for (const ancla of anclas) {
+    if (!ancla.campo) continue;
+    let k = buscar(ancla.campo, cursor);
+    if (k === -1) k = buscar(ancla.campo, 0);
+    if (k === -1) {
+      throw new NoReescribible(
+        `perdió la cita «${ancla.campo}», que es un campo de Zotero o Mendeley: cópiala tal cual donde va`,
+      );
+    }
+    tomados.push({ desde: k, hasta: k + ancla.campo.length, ancla });
+    cursor = k + ancla.campo.length;
+  }
+
+  tomados.sort((a, b) => a.desde - b.desde);
+  const lugar = new Map();
+  let sinCampos = '';
+  let desde = 0;
+  for (const t of tomados) {
+    sinCampos += texto.slice(desde, t.desde);
+    lugar.set(t.ancla, sinCampos.length);
+    desde = t.hasta;
+  }
+  sinCampos += texto.slice(desde);
+  return { texto: sinCampos, lugar };
+}
+
 /**
  * Las piezas de un párrafo: cada carácter visible con el formato de su corrida,
  * y las anclas con el número de caracteres que tienen delante.
@@ -188,6 +276,15 @@ function desmontar(xmlDelParrafo, { conservarObjetos = false } = {}) {
     if (conservarObjetos && ANCLABLES.has(nombre)) {
       const { xml, hasta } = bloque(i);
       anclas.push({ k: unidades.length, xml });
+      i = hasta;
+      continue;
+    }
+
+    // Una cita de Zotero o Mendeley: el campo entero es una sola ancla, con lo
+    // que enseña para encontrarle su sitio en el texto nuevo. Ver `campoEntero`.
+    if (!conservarObjetos && (nombre === 'w:fldSimple' || (nombre === 'w:r' && abreCampo(bloque(i).xml)))) {
+      const { xml, hasta } = nombre === 'w:fldSimple' ? bloque(i) : campoEntero(i, bloque, piezas);
+      anclas.push({ k: unidades.length, xml, campo: textoVisible(xml) });
       i = hasta;
       continue;
     }
@@ -441,8 +538,9 @@ function corridasDe(caracteres, anclasEn) {
 function rehacerParrafo(xmlDelParrafo, textoNuevo, opciones = {}) {
   const { apertura, pPr, unidades, anclas } = desmontar(xmlDelParrafo, opciones);
   const viejo = unidades.map((u) => u.c).join('');
-  const nuevo = limpiar(textoNuevo, viejo.includes('\n'));
-  if (nuevo === '') throw new NoReescribible('el texto nuevo está vacío');
+  const limpio = limpiar(textoNuevo, viejo.includes('\n'));
+  if (limpio === '') throw new NoReescribible('el texto nuevo está vacío');
+  const { texto: nuevo, lugar } = sacarCampos(limpio, anclas);
 
   const trozosViejos = trocear(viejo);
   const trozosNuevos = trocear(nuevo);
@@ -491,6 +589,13 @@ function rehacerParrafo(xmlDelParrafo, textoNuevo, opciones = {}) {
   // Cada ancla, detrás del último carácter viejo anterior a ella que sigue en el texto nuevo.
   const anclasEn = new Map();
   for (const ancla of anclas) {
+    // Una cita vuelve donde Claude la escribió, no donde estaba.
+    if (lugar.has(ancla)) {
+      const pos = lugar.get(ancla);
+      if (!anclasEn.has(pos)) anclasEn.set(pos, []);
+      anclasEn.get(pos).push(ancla.xml);
+      continue;
+    }
     let pos = 0;
     for (let u = ancla.k - 1; u >= 0; u -= 1) {
       if (destino[u] !== -1) {

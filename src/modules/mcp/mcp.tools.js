@@ -4207,8 +4207,11 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
           'texto nuevo, y [APARTE] es donde se partió un párrafo. Lo que va entre corchetes al ' +
           'principio de cada línea NO es del texto: no lo copies. [Título], [tabla] y ' +
           '[referencias] no se humanizan, [en rojo] y [en parte en rojo] son lo que resaltó en rojo en su Word, y ' +
-          '[no se reescribe] lleva algo (un campo de Zotero, un ' +
-          'enlace, una imagen) que solo puede cambiar el tesista en su Word. ' +
+          '[no se reescribe] lleva algo (un enlace, una imagen, una ecuación) que solo puede ' +
+          'cambiar el tesista en su Word. LAS CITAS DE ZOTERO O MENDELEY NO IMPIDEN REESCRIBIR: ' +
+          'el párrafo se humaniza o se mejora con "humanizar_mi_documento" copiando cada cita ' +
+          'tal cual sale aquí («[1]», «(Tinto, 1975)») junto a su afirmación, y el campo de ' +
+          'Zotero vuelve a ese sitio intacto. No le digas que no puedes tocar esos párrafos. ' +
           'No guardes nada hasta haberle enseñado lo que vas a guardar y tener su visto bueno.',
       );
     },
@@ -4322,7 +4325,12 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         'apellidos citados siguen ahí; no se añaden corchetes ni avisos; un párrafo [citado] trae ' +
         'EXACTAMENTE las mismas marcas [AR…] y [FALTA FUENTE], cada una con su afirmación, y uno sin ' +
         'citas no trae marcas. Títulos, tablas, rótulos, referencias y párrafos [no se reescribe] ' +
-        'no se aceptan. Para PARTIR un párrafo largo en dos (solo si el tesista lo aprobó), pon ' +
+        'no se aceptan. SIRVE TAMBIÉN PARA MEJORAR LA REDACCIÓN O LEVANTAR UNA OBSERVACIÓN del ' +
+        'asesor en un párrafo, con las mismas reglas. CITAS DE ZOTERO O MENDELEY: copia cada una ' +
+        'TAL CUAL sale en "ver_mi_documento" («[1]», «(Tinto, 1975)») detrás de su afirmación; el ' +
+        'campo vuelve ahí intacto, y un párrafo que pierde una se rechaza. En IEEE, si cambia el ' +
+        'orden de las citas, dile que en Word pulse Refresh en la pestaña de Zotero para renumerar. ' +
+        'Para PARTIR un párrafo largo en dos (solo si el tesista lo aprobó), pon ' +
         '[APARTE] donde va el corte. Para devolver párrafos a su texto original, pásalos en ' +
         '"deshacer". Hasta 40 párrafos por llamada. Cuando termine el bloque, dale su Word con ' +
         '"enlace_del_word".',

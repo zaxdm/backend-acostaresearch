@@ -164,21 +164,36 @@ const COMPLETAR_EN_LAS_FASES =
 const REGLAS_DE_SIMILITUD = [
   'CÓMO BAJAR LA SIMILITUD CON EL REPORTE. Ya pidió bajarla: trabaja tanda a tanda sin enseñarle cada ' +
     'párrafo, salvo lo que haya que consultarle.',
+  '0. Antes de reescribir: si pasa del 80 % y la fuente principal son trabajos de estudiantes de SU ' +
+    'universidad, es su propia entrega anterior (autocoincidencia): no reescribas, dile que pida excluirla. ' +
+    'Si el reporte no es de la cuenta de su universidad, avísale de que el número que cuenta puede ser otro.',
   '1. Clasifica cada párrafo antes de tocarlo: INTOCABLE (cita textual entre comillas, definición normada, ' +
-    'nombre de variable o de instrumento), ESTRUCTURAL (enunciados del problema, objetivos e hipótesis: se ' +
+    'nombre de variable, de instrumento o de institución, y las aperturas que hacen de rótulo y busca el ' +
+    'asesor: «La justificación teórica…», «En el ámbito internacional…»), ESTRUCTURAL (enunciados del problema, objetivos e hipótesis: se ' +
     'varían solo con permiso de su asesor; pregúntaselo una vez) o REESCRIBIBLE. Lo que no se toca pásalo en ' +
     '"saltar" para que no vuelva a salir.',
   '2. Nunca parafrasees una cita textual para que deje de coincidir. Si un tramo parece copiado sin comillas, ' +
     'pregúntale si es textual: si lo es, va entre comillas y con página, aunque la coincidencia suba.',
   '3. En lo reescribible cambia la ESTRUCTURA, no palabras sueltas: el orden de la oración, el sujeto, dónde ' +
-    'va la cita, dónde se corta. Los términos técnicos se quedan como están.',
+    'va la cita, dónde se corta. Los términos técnicos se quedan como están. UNA SOLA PASADA A FONDO: lo ' +
+    'que guardes no vuelve a salir hasta otro reporte, así que deja cada párrafo terminado la primera vez, ' +
+    'empezando por los de más %; con 60 % o más, reescríbelo entero.',
+  '3b. Para tramos cortos: reordena enumeraciones cuyo orden no importa, usa el sinónimo que el propio ' +
+    'documento ya usa (nunca en título, objetivos, hipótesis, variables ni definiciones) y pasa «sustantivo ' +
+    'de…» a verbo. No cambies un enunciado por otra fórmula común del campo («se relaciona de forma ' +
+    'positiva y significativa con…»): nombra la variable completa una vez por párrafo y luego «esa ' +
+    'variable», «ambas variables». Relee lo tuyo: si cae en una frase hecha, rehazla.',
   '4. Sin patrones de IA: nada de vocabulario culto, gerundios colgados, «no es X, sino Y», cierres que ' +
     'resumen ni la misma apertura en cada párrafo. Si viene la VOZ DEL AUTOR, imítala.',
   '5. No se tocan cifras, años, autores, claves [AR…] ni [FALTA FUENTE]. No añadas ni quites ideas.',
   'RITMO: guarda cada tanda y vuelve a llamar hasta que no quede nada. Al final: "enlace_del_word" y un ' +
     'informe breve: qué se reescribió, qué quedó intocable o estructural, y las palancas que no son ' +
     'reescribir (excluir coincidencias pequeñas, la bibliografía y el texto citado; y avisar de la ' +
-    'autocoincidencia si ya entregó una versión antes). No prometas ningún porcentaje.',
+    'autocoincidencia si ya entregó una versión antes). Añade lo que tiene que hacer él en su Word final, ' +
+    'porque el servidor no borra párrafos: quitar un párrafo duplicado, si lo autoriza; fichas de ' +
+    'validación y constancias firmadas como imagen; tablas copiadas de plantilla; letra blanca que da la ' +
+    'alerta «Texto oculto». Si su universidad mide IA, recomiéndale el humanizador y volver a pasar por ' +
+    'Turnitin. No prometas ningún porcentaje.',
 ].join(N);
 
 /**

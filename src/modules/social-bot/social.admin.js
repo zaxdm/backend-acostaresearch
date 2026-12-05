@@ -37,10 +37,13 @@ async function buscar(id, tx = db) {
 }
 router.get('/estado', asyncHandler(async (_req, res) => {
   const activo = env.SOCIAL_META_ENABLED;
+  // El aviso de fallos solo cuenta los de los últimos 7 días: los viejos ya se atendieron
+  // o ya no se pueden responder, y siguen marcados con ⚠ en su conversación.
+  const recientes = { gte: new Date(Date.now() - SIETE_DIAS) };
   const cola = activo ? {
     pendientes: await db.socialTrabajo.count({ where: { estado: { in: ['PENDIENTE', 'PROCESANDO', 'LISTO', 'ENVIANDO'] } } }),
-    inciertos: await db.socialTrabajo.count({ where: { estado: 'INCIERTO' } }),
-    errores: await db.socialTrabajo.count({ where: { estado: 'ERROR' } }),
+    inciertos: await db.socialTrabajo.count({ where: { estado: 'INCIERTO', updatedAt: recientes } }),
+    errores: await db.socialTrabajo.count({ where: { estado: 'ERROR', updatedAt: recientes } }),
   } : { pendientes: 0, inciertos: 0, errores: 0 };
   // Conversaciones con mensajes sin leer, por canal: los números de los filtros de la bandeja.
   const porAtender = Object.fromEntries(await Promise.all(['instagram', 'facebook', 'whatsapp'].map(async (canal) => (

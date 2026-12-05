@@ -29,6 +29,7 @@ async function preparar(t, { humano = false, clienteAt = new Date(), activo = tr
   };
   const trabajos = [];
   let lecturas = 0; let autenticaciones = 0; let autorizaciones = 0;
+  const conteos = [];
   const update = (data) => {
     for (const [key, value] of Object.entries(data)) c[key] = value && typeof value === 'object' && 'increment' in value ? c[key] + value.increment : value;
     return structuredClone(c);
@@ -46,7 +47,7 @@ async function preparar(t, { humano = false, clienteAt = new Date(), activo = tr
       async count({ where }) { return where.canal === c.canal && c.noLeidos > 0 ? 1 : 0; },
     },
     socialTrabajo: {
-      async count() { lecturas++; return 0; },
+      async count({ where } = {}) { lecturas++; conteos.push(where); return 0; },
       async create({ data }) { trabajos.push(structuredClone(data)); return data; },
       async findFirst({ where }) {
         return structuredClone(existentes.find((j) => j.id === where.id && j.conversacionId === where.conversacionId && j.autor === where.autor) || null);
@@ -96,7 +97,7 @@ async function preparar(t, { humano = false, clienteAt = new Date(), activo = tr
     });
     return { status: response.status, body: await response.json() };
   };
-  return { request, c, trabajos, contadores: () => ({ lecturas, autenticaciones, autorizaciones }) };
+  return { request, c, trabajos, conteos, contadores: () => ({ lecturas, autenticaciones, autorizaciones }) };
 }
 
 test('la bandeja exige autenticación y rol ADMIN antes de consultar la base', async (t) => {
@@ -259,4 +260,16 @@ test('el estado cuenta las conversaciones por atender de cada canal', async (t) 
   p.c.noLeidos = 2;
   const r = await p.request('/estado');
   assert.deepEqual(r.body.data.porAtender, { instagram: 1, facebook: 0, whatsapp: 0 });
+});
+
+test('el aviso de fallos solo cuenta los de los últimos 7 días', async (t) => {
+  const p = await preparar(t);
+  const antes = Date.now();
+  await p.request('/estado');
+  for (const estado of ['ERROR', 'INCIERTO']) {
+    const where = p.conteos.find((w) => w?.estado === estado);
+    assert.ok(where?.updatedAt?.gte instanceof Date, `${estado} sin ventana de fechas`);
+    const dias = (antes - where.updatedAt.gte.getTime()) / 86400000;
+    assert.ok(dias > 6.99 && dias < 7.01, `${estado}: ${dias} días`);
+  }
 });

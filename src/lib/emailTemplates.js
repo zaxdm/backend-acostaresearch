@@ -647,7 +647,7 @@ function licenseReady({ firstName, planName, expiresAt, via }) {
       '',
       'Si prefieres leerlo, son tres pasos:',
       '  1. En tu panel, en «Por dónde vas», pulsa «Obtener mi URL» y cópiala.',
-      '  2. En Claude: Personalización → Conectores → Agregar → Agregar conector personalizado, y pégala.',
+      '  2. En Claude: Plugins → Agregar → Agregar conector personalizado, y pégala.',
       '  3. Escríbele «trabajemos mi tesis» y pídele que use el conector.',
       '',
       ...conectarPorIaTexto(),
@@ -700,7 +700,7 @@ function licenseReady({ firstName, planName, expiresAt, via }) {
          </tr>
          <tr>
            <td style="padding:0 10px 8px 0;color:#1a56db;font-weight:700">2</td>
-           <td style="padding:0 0 8px">En Claude: <strong>Personalización → Conectores → Agregar → Agregar conector personalizado</strong>, y pégala.</td>
+           <td style="padding:0 0 8px">En Claude: <strong>Plugins → Agregar → Agregar conector personalizado</strong>, y pégala.</td>
          </tr>
          <tr>
            <td style="padding:0 10px 0 0;color:#1a56db;font-weight:700">3</td>

@@ -249,7 +249,8 @@ test('citar_mi_documento exige copiar el texto tal cual y el visto bueno', () =>
 
 test('humanizar_mi_documento guarda lo aprobado por bloques, sin reporte de IA, y dice lo que se rechaza', () => {
   const d = descripcion('humanizar_mi_documento');
-  assert.match(d, /bloque de hasta 10 párrafos[\s\S]*solo lo que apruebe/);
+  assert.match(d, /bloques de hasta 10 párrafos[\s\S]*modo elegido[\s\S]*solo lo que apruebe/);
+  assert.match(d, /guardar seguido/);
   assert.match(descripcion('ver_lo_marcado'), /reporte de IA de Turnitin YA NO SE USA/);
   assert.match(descripcion('subir_mi_documento'), /el de IA ya no se acepta/);
   assert.match(descripcion('ver_lo_marcado'), /"todo"[\s\S]*ENTRADA POR DEFECTO/);

@@ -225,37 +225,37 @@ const REGLAS_DE_REDACCION = [
  * capítulo. Lo que se puede contar (oraciones que siguen iguales, muletillas,
  * rayas) lo cuenta el servidor al guardar.
  *
- * Desde el 6-oct-2026 se humaniza por bloques que el tesista aprueba, como en
- * los videos de la skill, y sin el reporte de IA de Turnitin.
+ * Desde el 5-dic-2026 sigue la skill 4.4: receta de la 4.3 y modo de revisión
+ * elegido por el tesista, sin pedir el reporte de IA de Turnitin.
  */
 const REGLAS_DE_HUMANIZAR = [
-  'CÓMO HUMANIZAR. Trabaja POR BLOQUES de hasta 10 párrafos: enséñale cada párrafo con el ANTES y el ' +
-    'AHORA y espera a que apruebe el bloque en un solo mensaje o te diga cuáles cambiar. Guarda solo lo ' +
-    'que apruebe.',
-  '1. Reescribe cada párrafo DESDE LA IDEA: di para ti qué afirma y redáctalo otra vez en otro orden, ' +
+  'CÓMO HUMANIZAR. Bloques de hasta 10 párrafos, con el modo que eligió el tesista: revisar cada bloque ' +
+    '(ANTES y AHORA, guarda solo lo que apruebe); revisar solo el primero y luego guardar seguido; o ' +
+    'hacerlo todo y mostrar resumen y Word al final. Puede cambiar de modo en cualquier momento.',
+  '1. Reescribe el párrafo ENTERO, DESDE LA IDEA y UNA SOLA VEZ: qué afirma y en otro orden, ' +
     'el cuerpo también. Ninguna oración puede quedar igual; cambiar una palabra suelta no es reescribir. ' +
     'Salvo las remisiones cortas a tablas y figuras («En la tabla 1 se observan los resultados»), que ' +
     'pueden quedar como estaban.',
-  '2. Imita la VOZ DEL AUTOR de abajo: su largo de oración, sus conectores, sus palabras corrientes. No ' +
-    'subas el registro: lo neutro y llano es lo humano en una tesis.',
-  '3. Quita: vocabulario de modelo (dogmático, estriba, imperioso, cimientos, catalizador, medular, ' +
-    'crucial, «el verdadero desafío», «cabe destacar», «en estrecha relación», «resulta indispensable»); ' +
-    'el molde repetido de apertura («Asimismo / Del mismo modo / Finalmente, se presenta el reto de…») y ' +
-    'de cierre («El desafío consiste en…»); los remates «no es X, sino Y»; «Es precisamente… donde»; ' +
-    'las oraciones que abren con «Según Autor (año),» (la afirmación primero y la cita después); los ' +
-    'gerundios colgados al final; los sujetos abstractos (pon quién hace qué: el juez, la policía, el ' +
-    'docente).',
-  '4. No metas: rayas (—), metáforas, palabras cultas, errores a propósito, ni la misma muletilla en ' +
-    'cada párrafo. Que cada párrafo abra de una forma distinta, y que alguno cierre en el dato y no en ' +
-    'una conclusión tuya.',
+  '2. FUNDE oraciones (media de 30 a 37 palabras, largos desiguales); NUNCA partas en frases cortas. ' +
+    'Evita rachas de tres o más oraciones de 40 palabras o más. Mismo largo de párrafo, sin resumir. ' +
+    'Imita la VOZ DEL AUTOR: sus conectores y palabras corrientes, sin subir el registro.',
+  '3. Quita: generalizaciones con «Cuando…/Si…» (bájalas al caso); valoraciones como fundamental, ' +
+    'esencial o clave; «permite»; «…, lo que / lo cual» tras coma; series de tres (salvo listas de datos); ' +
+    'gerundio tras coma; dos puntos de bisagra; conector abriendo oración. El relleno se borra aunque sea ' +
+    'del autor, sin sustituto. Quita vocabulario de modelo, anuncios y cierres de importancia.',
+  '4. No metas rayas (— ni –), metáforas, palabras cultas, errores a propósito ni sujetos que el autor ' +
+    'no nombró. Evita el mismo molde o muletilla entre párrafos y los arranques «Según Autor (año),», ' +
+    'salvo si la guía los exige. Termina en la última idea real o el dato, sin una conclusión tuya.',
   '5. No se tocan: cifras, años, autores, números de leyes y casaciones, lo que va entre comillas y las ' +
-    'marcas [AR…] y [FALTA FUENTE]. No añadas ni quites ideas. Un párrafo sale como un párrafo.',
+    'marcas [AR…] y [FALTA FUENTE]. Cifras escritas IGUAL que el autor: «70.8» no pasa a «70,8». ' +
+    'No añadas ni quites ideas. Conserva el tiempo verbal. Un párrafo sale como un párrafo.',
   '6. Si una oración del original no se entiende, conserva su sentido lo más literal que puedas y ' +
     'apúntala para el informe final. Corrige las faltas evidentes del original. Relee lo tuyo: cada ' +
     'oración tiene que entenderse sola y concordar («se observaron los resultados», nunca «se vio los ' +
     'resultados»), y la remisión a la tabla o figura se conserva.',
-  'RITMO: cuando apruebe el bloque, guárdalo y enséñale el siguiente. Los párrafos de esta tanda que aún ' +
-    'no le enseñaste vuelven a salir al llamar otra vez. Rehaz lo que vuelva rechazado o con aviso de ' +
+  'RITMO: relee el bloque entero antes de guardarlo, aunque no lo enseñes. Si eligió guardar seguido, ' +
+    'no pidas más aprobaciones: una línea por bloque («Bloque 3: 10 párrafos guardados, quedan 24»), con ' +
+    'las cifras reales del servidor. Los no guardados vuelven a salir. Rehaz lo rechazado o con aviso de ' +
     'oraciones idénticas o de vocabulario, y cambia las muletillas que te señale. Al terminar: ' +
     '"enlace_del_word" y un informe breve. No prometas ningún porcentaje.',
 ].join(N);
@@ -265,10 +265,10 @@ const REGLAS_DE_HUMANIZAR = [
  * delante de las reglas del reporte, que valen igual para lo rojo.
  */
 const REGLAS_DEL_ROJO =
-  'LO RESALTADO EN ROJO. El tesista marcó en rojo, en su propio Word, lo que quiere humanizar; lo demás ' +
-  '(lo que resaltó en amarillo es lo que escribió él) NO se toca. Donde la línea dice «en rojo SOLO: «…»», ' +
-  'reescribe SOLO esos tramos y copia el resto del párrafo palabra por palabra, pero manda el párrafo ' +
-  'entero. Donde dice «todo en rojo», reescríbelo entero. Las reglas de abajo valen para lo rojo.';
+  'LO RESALTADO EN ROJO. Si un párrafo tiene rojo, aunque sea parcial (la línea dice «en rojo SOLO: ' +
+  '«…»»), reescribe el párrafo ENTERO desde la idea, no solo el tramo marcado. Donde dice «todo en rojo», ' +
+  'también se reescribe entero. Los párrafos sin nada de rojo NO se tocan. Lo amarillo, escrito por el ' +
+  'tesista, tampoco se toca. Manda cada párrafo nuevo completo. Las reglas de abajo valen igual.';
 
 /** «16 de septiembre de 2026», para que el tesista reconozca qué versión subió. */
 const fechaCorta = (iso) =>
@@ -1333,8 +1333,9 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         'Reemplaza párrafos sueltos de un capítulo ya guardado en el proyecto, por su número (¶7), sin ' +
         'reenviar el capítulo entero. Los números salen de "ver_capitulo" con "texto": true y "numerado": ' +
         'true, o de "ver_lo_marcado". ÚSALA para humanizar, bajar la similitud o corregir los AVISOS DE ' +
-        'REDACCIÓN de "guardar_capitulo". Al humanizar, enséñale cada bloque (hasta 10 párrafos, con el ' +
-        'antes y el ahora) y guarda lo que apruebe. Manda el texto NUEVO completo de cada párrafo. El servidor ' +
+        'REDACCIÓN de "guardar_capitulo". Al humanizar, trabaja en bloques de hasta 10 párrafos según el ' +
+        'modo elegido: revisar cada bloque con antes y ahora, solo el primero o guardar seguido y revisar ' +
+        'al final. Manda el texto NUEVO completo de cada párrafo. El servidor ' +
         'rechaza el párrafo si cambian las cifras o los años, si lo que va entre comillas no se copió tal ' +
         'cual, si desaparece un apellido citado o si las claves [AR…] y [FALTA FUENTE] no son las mismas. ' +
         'Títulos, tablas, figuras, listas y rótulos no se aceptan. Un párrafo sale como un párrafo. Hasta 40 ' +
@@ -3974,21 +3975,26 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
     if (leido.lineas.length === 0 && todo) {
       return (
         `${cabecera} · ${leido.marcados} párrafos · NO QUEDA NINGUNO POR HUMANIZAR.${N}${N}` +
-        'Dale su Word con "enlace_del_word" y un informe breve. No le prometas ningún porcentaje.'
+        'Dale su Word con "enlace_del_word" y un informe breve. Que lo pase completo por Turnitin y, si ' +
+        'algo sigue marcado, resalte en rojo esos párrafos ENTEROS y suba ese Word por el mismo enlace de ' +
+        '"subir_mi_documento". No le prometas ningún porcentaje.'
       );
     }
     if (leido.lineas.length === 0 && rojo) {
       return (
         `${cabecera} · ${leido.marcados} párrafos · NO QUEDA NINGUNO POR TRABAJAR.${N}${N}` +
         'Dale su Word con "enlace_del_word" y un informe breve. El resaltado rojo sigue en su Word: que lo ' +
-        'quite él cuando lo revise. No le prometas ningún porcentaje.'
+        'quite él cuando lo revise. Que pase el documento completo por Turnitin; si vuelve algo marcado, ' +
+        'resalte en rojo solo esos párrafos ENTEROS y suba ese Word por el mismo enlace de ' +
+        '"subir_mi_documento". Lo limpio no se toca. No le prometas ningún porcentaje.'
       );
     }
     if (leido.lineas.length === 0) {
       return (
         `${cabecera} · ${leido.marcados} párrafos marcados · NO QUEDA NINGUNO POR TRABAJAR.${N}${N}` +
         'Dale su Word con "enlace_del_word" y el informe final. Dile que lo pase otra vez por Turnitin y, si ' +
-        'algo sigue marcado, suba el reporte nuevo por el mismo enlace. No le prometas ningún porcentaje.'
+        'algo sigue marcado, resalte en rojo esos párrafos ENTEROS y suba ese Word por el mismo enlace de ' +
+        '"subir_mi_documento". No le prometas ningún porcentaje.'
       );
     }
     // Las reglas y la voz van en TODAS las tandas: puede retomar en otra conversación.
@@ -4009,7 +4015,8 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
       `${leido.lineas.join(N)}${N}${N}` +
       (similitud
         ? `Reescríbelos y guárdalos con ${guardar}. Después vuelve a llamar a `
-        : `Enséñaselos por bloques de hasta 10 y guarda lo que apruebe con ${guardar}. Después vuelve a llamar a `) +
+        : `Trabaja en bloques de hasta 10 según el modo elegido (revisar cada bloque, solo el primero o ` +
+          `guardar seguido); relee siempre el bloque entero y guarda con ${guardar}. Después vuelve a llamar a `) +
       (leido.modo === 'capitulos' || similitud || rojo || todo
         ? `"ver_lo_marcado" con "reporte": "${leido.tipo}"${leido.capitulo ? ` y "capitulo": "${leido.capitulo}"` : ''}`
         : '"ver_mi_documento" con "solo_marcados": true') +
@@ -4101,7 +4108,8 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         'servidor (dile cuál y de qué fecha) o si quiere subir uno nuevo; si es nuevo, o no hay ' +
         'ninguno, dale el enlace de "subir_mi_documento" y espera a que diga que lo subió. ' +
         'PARA HUMANIZARLO no lo leas entero: usa "ver_lo_marcado" ("rojo" si lo resaltó, "todo" si no), ' +
-        'enséñale bloques de hasta 10 párrafos para que los apruebe y guarda lo aprobado con ' +
+        'trabaja en bloques de hasta 10 párrafos según el modo elegido (revisar cada bloque, solo el primero ' +
+        'o guardar seguido y revisar al final) y guarda con ' +
         '"humanizar_mi_documento". ' +
         'CÓMO SE CITA, EN ORDEN: ' +
         '1) Si la norma no está elegida, PREGÚNTASELA y guárdala con "guardar_avance" ' +
@@ -4330,8 +4338,10 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         'SOLO PARA EL WORD SUBIDO: para humanizar lo que está guardado en el método, lee el ' +
         'capítulo con "ver_capitulo" ("texto": true), reescríbelo y guárdalo con ' +
         '"guardar_capitulo"; no le mandes descargar su Word para volver a subirlo aquí. ' +
-        'Al humanizar, enséñale cada bloque de hasta 10 párrafos de "ver_lo_marcado" con el antes y el ' +
-        'ahora, y guarda aquí solo lo que apruebe. Al empezar, si ya hay un Word subido, confírmale una vez ' +
+        'Al humanizar, trabaja en bloques de hasta 10 párrafos de "ver_lo_marcado", según el modo elegido: ' +
+        'revisar cada bloque con el antes y el ahora y guardar solo lo que apruebe; revisar solo el primero ' +
+        'y después guardar seguido; o hacerlo todo y revisar al final. Relee cada bloque aunque no lo ' +
+        'enseñes y confirma una línea por bloque guardado. Al empezar, si ya hay un Word subido, confírmale una vez ' +
         'que trabajas con ese (o que suba uno nuevo con el enlace de "subir_mi_documento"). ' +
         'El Word subido no se sobrescribe: el servidor escribe los párrafos nuevos al descargarlo, ' +
         'con el mismo estilo de párrafo, la misma letra, y las cursivas y notas al pie de las ' +
@@ -4415,12 +4425,12 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
             : '';
         const siguiente =
           r.marcadosPendientes === null
-            ? 'Si quedan párrafos por humanizar, enséñale el bloque siguiente de "ver_lo_marcado" ("reporte": ' +
+            ? 'Si quedan párrafos por humanizar, trabaja el bloque siguiente según el modo elegido con "ver_lo_marcado" ("reporte": ' +
               '"todo"). Al terminar, dale su Word con "enlace_del_word" para que lo revise: es su mismo ' +
               'documento con su formato. No le armes tú otro Word.'
             : r.marcadosPendientes > 0
-              ? `Quedan ${r.marcadosPendientes} párrafos resaltados en rojo sin humanizar: enséñale el bloque ` +
-                'siguiente de "ver_lo_marcado" ("reporte": "rojo").'
+              ? `Quedan ${r.marcadosPendientes} párrafos resaltados en rojo sin humanizar: trabaja el bloque ` +
+                'siguiente según el modo elegido con "ver_lo_marcado" ("reporte": "rojo").'
               : 'Ya no queda ningún párrafo resaltado en rojo sin humanizar. Dale su Word con ' +
                 '"enlace_del_word" y el informe final.';
 

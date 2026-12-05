@@ -186,6 +186,10 @@ const REGLAS_DE_SIMILITUD = [
   '4. Sin patrones de IA: nada de vocabulario culto, gerundios colgados, «no es X, sino Y», cierres que ' +
     'resumen ni la misma apertura en cada párrafo. Si viene la VOZ DEL AUTOR, imítala.',
   '5. No se tocan cifras, años, autores, claves [AR…] ni [FALTA FUENTE]. No añadas ni quites ideas.',
+  '6. Relación, no causa: «se relaciona» o «se asocia» no pasan a «influye», «incide» o «determina», ni ' +
+    'entran «incremento» o «mejora» que el original no dice. No dejes un capítulo más corto de lo que pide ' +
+    'su guía ni el resumen por encima de su tope de palabras. Rótulos sin negrita y pretéritos con tilde ' +
+    '(«concluyó», «determinó»); con dos autoras, nunca «el investigador».',
   'RITMO: guarda cada tanda y vuelve a llamar hasta que no quede nada. Al final: "enlace_del_word" y un ' +
     'informe breve: qué se reescribió, qué quedó intocable o estructural, y las palancas que no son ' +
     'reescribir (excluir coincidencias pequeñas, la bibliografía y el texto citado; y avisar de la ' +
@@ -193,7 +197,8 @@ const REGLAS_DE_SIMILITUD = [
     'porque el servidor no borra párrafos: quitar un párrafo duplicado, si lo autoriza; fichas de ' +
     'validación y constancias firmadas como imagen; tablas copiadas de plantilla; letra blanca que da la ' +
     'alerta «Texto oculto». Si su universidad mide IA, recomiéndale el humanizador y volver a pasar por ' +
-    'Turnitin. No prometas ningún porcentaje.',
+    'Turnitin. Dile que mida el documento completo, como lo mide su universidad, y que si cambia algo ' +
+    'después vuelva a medir. No prometas ningún porcentaje.',
 ].join(N);
 
 /**
@@ -227,6 +232,9 @@ const REGLAS_DE_REDACCION = [
  *
  * Desde el 5-dic-2026 sigue la skill 4.4: receta de la 4.3 y modo de revisión
  * elegido por el tesista, sin pedir el reporte de IA de Turnitin.
+ *
+ * Desde el 5-dic-2026 (4.4.1) lleva también los rótulos del evaluador y lo que
+ * observaron los asesores (relación y no causa, autores, tope del resumen).
  */
 const REGLAS_DE_HUMANIZAR = [
   'CÓMO HUMANIZAR. Bloques de hasta 10 párrafos, con el modo que eligió el tesista: revisar cada bloque ' +
@@ -253,11 +261,19 @@ const REGLAS_DE_HUMANIZAR = [
     'apúntala para el informe final. Corrige las faltas evidentes del original. Relee lo tuyo: cada ' +
     'oración tiene que entenderse sola y concordar («se observaron los resultados», nunca «se vio los ' +
     'resultados»), y la remisión a la tabla o figura se conserva.',
+  '7. Los rótulos que busca el evaluador se copian tal cual al inicio de su párrafo y solo se reescribe lo ' +
+    'que sigue: «En el contexto internacional / nacional / local…», «Como diagnóstico…», «La justificación ' +
+    'teórica / práctica / metodológica…», «Definición conceptual», «Definición operacional», el nombre de ' +
+    'cada parte de la metodología («El diseño…», «La población…», «La muestra…») y el esqueleto que dio el ' +
+    'docente. Van sin negrita. Relación, no causa: «se relaciona» no pasa a «influye», «incide» o ' +
+    '«determina». Con dos autoras, nunca «el investigador». Pretéritos con tilde. El resumen no pasa del ' +
+    'tope de su guía. Lo que esté mal y no puedas cambiar («p = 0,000», una cita sin referencia) va en el ' +
+    'informe final.',
   'RITMO: relee el bloque entero antes de guardarlo, aunque no lo enseñes. Si eligió guardar seguido, ' +
     'no pidas más aprobaciones: una línea por bloque («Bloque 3: 10 párrafos guardados, quedan 24»), con ' +
     'las cifras reales del servidor. Los no guardados vuelven a salir. Rehaz lo rechazado o con aviso de ' +
-    'oraciones idénticas o de vocabulario, y cambia las muletillas que te señale. Al terminar: ' +
-    '"enlace_del_word" y un informe breve. No prometas ningún porcentaje.',
+    'oraciones idénticas o de vocabulario, y cambia las muletillas que te señale. Al terminar, comprueba ' +
+    'rótulos, cifras y claves, y da "enlace_del_word" y un informe breve. No prometas ningún porcentaje.',
 ].join(N);
 
 /**

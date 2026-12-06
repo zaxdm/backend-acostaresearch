@@ -80,10 +80,12 @@ const licenseRepository = {
       // `productCode` de la licencia además del del código: son cosas distintas
       // desde que se puede mover una licencia de producto. El del código es lo
       // que se vendió y no cambia nunca; el de la licencia es lo que esa
-      // persona tiene hoy.
+      // persona tiene hoy. Y el correo de la cuenta que lo canjeó, que no
+      // siempre es al que se mandó el código: se canjea con la cuenta que uno
+      // tiene, y el correo se puede cambiar después desde la ficha.
       select: {
         ...codeSelect,
-        license: { select: { id: true, status: true, productCode: true } },
+        license: { select: { id: true, status: true, productCode: true, user: { select: { email: true } } } },
       },
       orderBy: { createdAt: 'desc' },
       take: limit,

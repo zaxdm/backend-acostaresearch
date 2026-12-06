@@ -164,6 +164,10 @@ const COMPLETAR_EN_LAS_FASES =
 const REGLAS_DE_SIMILITUD = [
   'CÓMO BAJAR LA SIMILITUD CON EL REPORTE. Ya pidió bajarla: trabaja tanda a tanda sin enseñarle cada ' +
     'párrafo, salvo lo que haya que consultarle.',
+  'META: MENOS DEL 5 %. Si el tesista dijo en esta conversación un porcentaje («menos del 15 %», «bajo ' +
+    '10»), esa es la meta. Si no dijo ninguno, la meta es menos del 5 %: NO le preguntes cuánto quiere ni ' +
+    'le anuncies la meta, trabaja con ese rigor. Con esa meta se reescribe TODO párrafo marcado que sea ' +
+    'reescribible, también los de poco %, y cada uno a fondo, nunca con retoques de palabras sueltas.',
   '0. Antes de reescribir: si pasa del 80 % y la fuente principal son trabajos de estudiantes de SU ' +
     'universidad, es su propia entrega anterior (autocoincidencia): no reescribas, dile que pida excluirla. ' +
     'Si el reporte no es de la cuenta de su universidad, avísale de que el número que cuenta puede ser otro.',

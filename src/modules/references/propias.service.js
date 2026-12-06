@@ -6,6 +6,7 @@ const { ERROR_CODES } = require('../../config/constants');
 const parser = require('./scopus.parser');
 const openalex = require('./openalex.client');
 const crossref = require('./crossref.client');
+const isbnCliente = require('./isbn.client');
 const { normalizar } = require('./zotero.mapper');
 const propiasRepository = require('./propias.repository');
 const { clavesCitadas } = require('./citadas');
@@ -105,6 +106,15 @@ const TIPOS = [
 
 /** Cuántos DOIs se aceptan de una tacada. Cada uno es una consulta a OpenAlex. */
 const MAXIMO_DOIS = 60;
+
+/** Cuánto espera el conector a que su Zotero o su Mendeley se pongan al día. */
+const ESPERA_AL_DIA_MS = 25_000;
+
+/** Lo traído hace menos que esto no se vuelve a pedir al ponerlo al día. */
+const RECIEN_TRAIDA_MS = 60_000;
+
+/** Lo que se le dedica al catálogo de libros en una llamada (ver importarPorIsbn). */
+const ESPERA_CATALOGO_MS = 40_000;
 
 /** Cuántas fichas escritas a mano de una vez: una tanda de PDF sin DOI. */
 const MAXIMO_A_MANO = 20;
@@ -463,6 +473,140 @@ const propiasService = {
       total: tiene + guardadas,
       sinResumenEnTotal: await propiasRepository.contarSinResumen(userId),
     };
+  },
+
+  /**
+   * Libros por su ISBN, desde la conversación.
+   *
+   * Lo mismo que `importarPorDoi` para lo que no tiene DOI: el ISBN y nada más,
+   * la ficha la da `isbn.client` (la lista revisada de clásicos o el catálogo
+   * abierto). La identidad es el ISBN, así que guardarlo dos veces refresca la
+   * ficha en vez de duplicarla.
+   */
+  async importarPorIsbn({ userId, isbns }) {
+    const lista = [...new Set((isbns ?? []).map((i) => String(i).trim()).filter(Boolean))];
+
+    if (lista.length === 0) {
+      throw new ValidationError('No llegó ningún ISBN que buscar.');
+    }
+    if (lista.length > MAXIMO_DOIS) {
+      throw new ValidationError(`Son demasiados de una vez: el máximo es ${MAXIMO_DOIS}.`);
+    }
+
+    const tiene = await propiasRepository.contar(userId);
+    if (tiene + lista.length > propiasRepository.TOPE_POR_USUARIO) {
+      throw new AppError(
+        `Tu biblioteca admite ${propiasRepository.TOPE_POR_USUARIO} fuentes y con esas pasarías ` +
+          `de ahí (tienes ${tiene}).`,
+        { statusCode: 409, code: ERROR_CODES.VALIDATION_ERROR },
+      );
+    }
+
+    const filas = [];
+    const invalidos = [];
+    const noEncontrados = [];
+    const sinAutor = [];
+    /** Las que el catálogo no contestó: se pueden reintentar. */
+    const sinRespuesta = [];
+    /** Las que no son de la lista revisada: el conector se las enseña al tesista. */
+    const delCatalogo = [];
+    const vistos = new Set();
+
+    // De uno en uno, por lo mismo que los DOI: es un servicio ajeno y gratuito.
+    // Pasado ESPERA_CATALOGO_MS ya no se le pregunta al catálogo: la herramienta
+    // tiene que contestar a Claude, y lo que falte se reintenta en otra llamada.
+    const limite = Date.now() + ESPERA_CATALOGO_MS;
+    for (const crudo of lista) {
+      const resultado = await isbnCliente.porIsbn(crudo, { consultarCatalogo: Date.now() < limite });
+      if (!resultado.ficha) {
+        if (resultado.motivo === 'invalido') invalidos.push(resultado.isbn);
+        else if (resultado.motivo === 'sinAutor') sinAutor.push(resultado.titulo ? `«${resultado.titulo}» (${resultado.isbn})` : resultado.isbn);
+        else if (resultado.motivo === 'sinRespuesta') sinRespuesta.push(resultado.isbn);
+        else noEncontrados.push(resultado.isbn);
+        continue;
+      }
+      if (vistos.has(resultado.isbn)) continue;
+      vistos.add(resultado.isbn);
+      if (resultado.delCatalogo) delCatalogo.push(resultado.ficha);
+
+      const fila = comoFila({ ...resultado.ficha, doi: null, id: resultado.isbn });
+      fila.sourceRef = `isbn:${resultado.isbn}`;
+      filas.push(fila);
+    }
+
+    const { guardadas, repetidas } =
+      filas.length > 0 ? await propiasRepository.guardarLote(userId, filas) : { guardadas: 0, repetidas: 0 };
+
+    logger.info(
+      { userId, pedidos: lista.length, guardadas, repetidas, invalidos: invalidos.length, noEncontrados: noEncontrados.length, sinAutor: sinAutor.length, sinRespuesta: sinRespuesta.length },
+      'Fuentes propias importadas por ISBN',
+    );
+
+    return {
+      pedidos: lista.length,
+      guardadas,
+      repetidas,
+      invalidos,
+      noEncontrados,
+      sinAutor,
+      sinRespuesta,
+      delCatalogo,
+      total: tiene + guardadas,
+    };
+  },
+
+  /**
+   * Trae en este momento lo nuevo de su Zotero y de su Mendeley.
+   *
+   * Hasta el 6-dic-2026, si el tesista acababa de añadir un libro a su Zotero,
+   * el asistente le mandaba a la web a pulsar «Actualizar ahora» y volver. Esto
+   * lo hace el conector, sin que salga de la conversación.
+   *
+   * Se espera como mucho `ESPERA_AL_DIA_MS` por cada uno: una biblioteca grande
+   * puede tardar más, y entonces la pasada sigue sola y se le dice. Lo que se
+   * trajo hace menos de `RECIEN_TRAIDA_MS` no se vuelve a pedir: dos llamadas
+   * seguidas no deben ser dos pasadas a Zotero.
+   */
+  async ponerAlDia(userId) {
+    // Al llamarlo y no arriba: los dos servicios de gestores leen este módulo
+    // por sus repositorios, y así no hay vuelta en la carga.
+    const zotero = require('../zotero/biblioteca.service');
+    const mendeley = require('../mendeley/mendeley.service');
+
+    const [cuenta, cuentaMendeley] = await Promise.all([
+      bibliotecaRepository.deUsuario(userId),
+      mendeleyRepository.deUsuario(userId),
+    ]);
+
+    const recien = (fecha) => fecha && Date.now() - new Date(fecha).getTime() < RECIEN_TRAIDA_MS;
+
+    const traer = async (nombre, servicio, puede) => {
+      if (!puede) return null;
+      const pasada = servicio.sincronizar(userId);
+      // Si se pasa del tiempo sigue sola: que su fallo no quede sin atender.
+      pasada.catch(() => {});
+      const plazo = new Promise((resolver) =>
+        setTimeout(() => resolver({ sigue: true }), ESPERA_AL_DIA_MS).unref(),
+      );
+      try {
+        const hecho = await Promise.race([pasada, plazo]);
+        return hecho?.sigue ? 'sigue' : 'al dia';
+      } catch (fallo) {
+        logger.warn({ err: fallo, userId, gestor: nombre }, 'No se pudo poner al día un gestor desde el conector');
+        return fallo instanceof ConflictError ? 'sigue' : 'error';
+      }
+    };
+
+    const [deZotero, deMendeley] = await Promise.all([
+      traer('zotero', zotero, cuenta?.collectionKey && !cuenta.runningSince && !recien(cuenta.lastRunAt)),
+      traer(
+        'mendeley',
+        mendeley,
+        cuentaMendeley?.folderId && !cuentaMendeley.runningSince && !recien(cuentaMendeley.lastRunAt),
+      ),
+    ]);
+
+    return { zotero: deZotero, mendeley: deMendeley };
   },
 
   /**

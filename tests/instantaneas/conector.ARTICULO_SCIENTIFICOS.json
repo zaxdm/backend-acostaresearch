@@ -728,7 +728,7 @@
   {
     "nombre": "anadir_a_mis_fuentes",
     "titulo": "Guardar fuentes en la biblioteca del tesista",
-    "descripcion": "Guarda en la biblioteca del tesista las fuentes cuyos DOI le pases, para que pueda citarlas en sus capítulos. ÚSALA justo después de \"ampliar_desde_mis_fuentes\" o de \"buscar_en_la_literatura\", cuando el tesista diga cuáles quiere: «añade la 1 y la 3», «guárdalas todas». PREGÚNTASELO ANTES: no guardes lo que no te ha pedido. PASA SOLO DOI QUE VENGAN DE UNA BÚSQUEDA, nunca uno recordado ni reconstruido: si no tienes el DOI exacto delante, dilo en vez de inventarlo. Lo repetido no se duplica y lo que el catálogo no conozca se te dirá por su nombre. Una fuente SIN DOI (informe, boletín, tesis de repositorio) que abriste en esta sesión va en \"sinDoi\" con los datos copiados de su página y su dirección; así se cita con clave y no queda [FALTA FUENTE] ni hay que mandarlo a la web.",
+    "descripcion": "Guarda en la biblioteca del tesista las fuentes cuyos DOI le pases, para que pueda citarlas en sus capítulos. ÚSALA justo después de \"ampliar_desde_mis_fuentes\" o de \"buscar_en_la_literatura\", cuando el tesista diga cuáles quiere: «añade la 1 y la 3», «guárdalas todas». PREGÚNTASELO ANTES: no guardes lo que no te ha pedido. PASA SOLO DOI QUE VENGAN DE UNA BÚSQUEDA, nunca uno recordado ni reconstruido: si no tienes el DOI exacto delante, dilo en vez de inventarlo. Lo repetido no se duplica y lo que el catálogo no conozca se te dirá por su nombre. LIBROS (casi nunca tienen DOI): pásalos en \"isbns\" con su ISBN; el servidor trae la ficha. Para citar un libro NO hace falta su PDF: no se lo pidas al tesista. Una fuente SIN DOI (informe, boletín, tesis de repositorio) que abriste en esta sesión va en \"sinDoi\" con los datos copiados de su página y su dirección; así se cita con clave y no queda [FALTA FUENTE] ni hay que mandarlo a la web.",
     "esquema": {
       "type": "object",
       "properties": {
@@ -741,6 +741,17 @@
             "minLength": 7
           },
           "description": "Los DOI de las fuentes que el tesista quiere guardar, tal como aparecen en la lista que le enseñaste. NO los inventes ni los completes de memoria: si no tienes el DOI exacto, no la añadas."
+        },
+        "isbns": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 60,
+          "items": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 25
+          },
+          "description": "Los ISBN de LIBROS que el tesista quiere guardar (con o sin guiones): los de la lista de tu skill, los que te dé él o los que veas en una ficha. NO los inventes de memoria."
         },
         "sinDoi": {
           "type": "array",
@@ -801,7 +812,7 @@
   {
     "nombre": "mis_fuentes",
     "titulo": "Su biblioteca, su Zotero y su Mendeley incluidos",
-    "descripcion": "Enseña la biblioteca PROPIA del tesista: la colección de SU ZOTERO y la carpeta de SU MENDELEY que conectó desde su perfil en la web, lo que subió de Scopus, Web of Science o SciELO, y lo que guardó por DOI. Dice cuántas tiene, de dónde vienen y cuándo se actualizaron, y las lista por páginas con la clave de cada una para citarla. ÚSALA cuando pregunte por SU ZOTERO, SU MENDELEY, su colección o su carpeta, o por «mis fuentes», «mi biblioteca», «qué tengo». SÍ TIENES ACCESO a lo que trajo de Zotero y de Mendeley: es por aquí, no por otro conector. Para las de un tema concreto no pases páginas: usa \"buscar_fuentes\", que busca dentro de estas. Si tiene muchas, enséñale el resumen y la primera página, y pregúntale qué necesita antes de pedir las demás. SI ADJUNTA UNA MATRIZ de análisis de artículos que le dio su asesor (autor, año, objetivo, metodología, resultados…), llámala con \"detalle\": true para tener la ficha entera de cada fuente y llénala con eso.",
+    "descripcion": "Enseña la biblioteca PROPIA del tesista: la colección de SU ZOTERO y la carpeta de SU MENDELEY que conectó desde su perfil en la web, lo que subió de Scopus, Web of Science o SciELO, y lo que guardó por DOI. Dice cuántas tiene, de dónde vienen y cuándo se actualizaron, y las lista por páginas con la clave de cada una para citarla. Con \"actualizar\": true trae antes lo nuevo de su Zotero y su Mendeley: úsalo cuando diga que acaba de añadir algo allí, en vez de mandarle a pulsar nada en la web. ÚSALA cuando pregunte por SU ZOTERO, SU MENDELEY, su colección o su carpeta, o por «mis fuentes», «mi biblioteca», «qué tengo». SÍ TIENES ACCESO a lo que trajo de Zotero y de Mendeley: es por aquí, no por otro conector. Para las de un tema concreto no pases páginas: usa \"buscar_fuentes\", que busca dentro de estas. Si tiene muchas, enséñale el resumen y la primera página, y pregúntale qué necesita antes de pedir las demás. SI ADJUNTA UNA MATRIZ de análisis de artículos que le dio su asesor (autor, año, objetivo, metodología, resultados…), llámala con \"detalle\": true para tener la ficha entera de cada fuente y llénala con eso.",
     "esquema": {
       "type": "object",
       "properties": {
@@ -823,6 +834,10 @@
         "detalle": {
           "type": "boolean",
           "description": "true para la ficha ENTERA de cada fuente (revista, DOI, resumen y notas), de 10 en 10. Úsalo para llenar la MATRIZ de artículos que le dio su asesor. Por omisión, solo autor, año y título."
+        },
+        "actualizar": {
+          "type": "boolean",
+          "description": "true para traer AHORA lo nuevo de su Zotero y su Mendeley antes de listar. Pásalo cuando diga que acaba de añadir algo allí, o cuando no encuentres una fuente que dice tener. Tarda unos segundos; no lo pases en cada llamada."
         }
       },
       "additionalProperties": false

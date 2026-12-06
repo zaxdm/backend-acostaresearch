@@ -67,12 +67,26 @@ const DOIS_A_ANADIR = {
     'exacto, no la añadas.',
 };
 
+/**
+ * Libros por ISBN: casi nunca tienen DOI (Hernández-Sampieri, Ñaupas, Bernal).
+ * La ficha la trae el servidor, igual que con los DOI.
+ */
+const ISBNS_A_ANADIR = {
+  type: 'array',
+  minItems: 1,
+  maxItems: 60,
+  items: { type: 'string', minLength: 10, maxLength: 25 },
+  description:
+    'Los ISBN de LIBROS que el tesista quiere guardar (con o sin guiones): los de la lista de ' +
+    'tu skill, los que te dé él o los que veas en una ficha. NO los inventes de memoria.',
+};
+
 const ESQUEMA_ANADIR = fromJsonSchema({
   type: 'object',
   properties: {
     dois: DOIS_A_ANADIR,
+    isbns: ISBNS_A_ANADIR,
   },
-  required: ['dois'],
   additionalProperties: false,
 });
 
@@ -85,6 +99,7 @@ const ESQUEMA_ANADIR_REVISION = fromJsonSchema({
   type: 'object',
   properties: {
     dois: DOIS_A_ANADIR,
+    isbns: ISBNS_A_ANADIR,
     sinDoi: {
       type: 'array',
       minItems: 1,
@@ -145,6 +160,13 @@ const ESQUEMA_MIS_FUENTES = fromJsonSchema({
       description:
         'true para la ficha ENTERA de cada fuente (revista, DOI, resumen y notas), de 10 en 10. ' +
         'Úsalo para llenar la MATRIZ de artículos que le dio su asesor. Por omisión, solo autor, año y título.',
+    },
+    actualizar: {
+      type: 'boolean',
+      description:
+        'true para traer AHORA lo nuevo de su Zotero y su Mendeley antes de listar. Pásalo cuando ' +
+        'diga que acaba de añadir algo allí, o cuando no encuentres una fuente que dice tener. ' +
+        'Tarda unos segundos; no lo pases en cada llamada.',
     },
   },
   additionalProperties: false,

@@ -3386,7 +3386,9 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         'PREGÚNTASELO ANTES: no guardes lo que no te ha pedido. ' +
         'PASA SOLO DOI QUE VENGAN DE UNA BÚSQUEDA, nunca uno recordado ni reconstruido: si ' +
         'no tienes el DOI exacto delante, dilo en vez de inventarlo. ' +
-        'Lo repetido no se duplica y lo que el catálogo no conozca se te dirá por su nombre.' +
+        'Lo repetido no se duplica y lo que el catálogo no conozca se te dirá por su nombre. ' +
+        'LIBROS (casi nunca tienen DOI): pásalos en "isbns" con su ISBN; el servidor trae la ' +
+        'ficha. Para citar un libro NO hace falta su PDF: no se lo pidas al tesista.' +
         (perfil.tipo === 'articulo'
           ? ' Una fuente SIN DOI (informe, boletín, tesis de repositorio) que abriste en esta sesión ' +
             'va en "sinDoi" con los datos copiados de su página y su dirección; así se cita con ' +
@@ -3394,17 +3396,62 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
           : ''),
       inputSchema: perfil.tipo === 'articulo' ? ESQUEMA_ANADIR_REVISION : ESQUEMA_ANADIR,
     },
-    async ({ dois = [], sinDoi = [] }) => {
+    async ({ dois = [], sinDoi = [], isbns = [] }) => {
       await licenseService.recordUsage({
         licenseId: licencia.id,
         tool: 'anadir_a_mis_fuentes',
       });
 
-      if (dois.length === 0 && sinDoi.length === 0) {
-        return texto('No llegó nada que guardar: pasa "dois" o "sinDoi".');
+      if (dois.length === 0 && sinDoi.length === 0 && isbns.length === 0) {
+        return texto('No llegó nada que guardar: pasa "dois", "isbns" o "sinDoi".');
       }
 
       const lineas = [];
+      if (isbns.length > 0) {
+        const libros = await propiasService.importarPorIsbn({ userId: licencia.userId, isbns });
+        if (libros.guardadas > 0) lineas.push(`${libros.guardadas} libros nuevos en su biblioteca.`);
+        if (libros.repetidas > 0) lineas.push(`${libros.repetidas} libros ya los tenía: se refrescó la ficha.`);
+        if (libros.delCatalogo.length > 0) {
+          lineas.push(
+            'Estas fichas vienen del catálogo abierto y los nombres pueden estar mal partidos: ' +
+              'ENSÉÑASELAS y pregúntale si autor, año y editorial coinciden con su libro. Si alguna ' +
+              'no, puede corregirla en «Mis fuentes» de la web.' +
+              N +
+              libros.delCatalogo
+                .map((f) => `· ${f.authors} (${f.year ?? 's. f.'}). ${f.title}. ${f.source ?? '(editorial no consta)'}.`)
+                .join(N),
+          );
+        }
+        if (libros.invalidos.length > 0) {
+          lineas.push(
+            `No son ISBN válidos: ${libros.invalidos.join(', ')}. Pídele que te copie el ISBN de ` +
+              'la página de créditos del libro.',
+          );
+        }
+        if (libros.sinRespuesta.length > 0) {
+          lineas.push(
+            `El catálogo abierto no respondió para ${libros.sinRespuesta.join(', ')}: es un corte suyo, no ` +
+              'que el libro no exista. Vuelve a llamar a "anadir_a_mis_fuentes" solo con esos ISBN. Si ' +
+              'vuelve a fallar, que lo añada en su Zotero («Añadir elemento por identificador» con el ISBN) ' +
+              'y luego llama a "mis_fuentes" con "actualizar": true. NO le pidas el PDF.',
+          );
+        }
+        if (libros.noEncontrados.length > 0 || libros.sinAutor.length > 0) {
+          lineas.push(
+            `El catálogo abierto no tiene la ficha completa de ${[...libros.noEncontrados, ...libros.sinAutor].join(', ')}. ` +
+              'Para esos, que lo añada en su Zotero («Añadir elemento por identificador» con el ISBN) ' +
+              'y luego llama a "mis_fuentes" con "actualizar": true. NO le pidas el PDF.',
+          );
+        }
+        if (dois.length === 0 && sinDoi.length === 0) {
+          lineas.push(`Ahora tiene ${libros.total} fuentes propias.`);
+          return texto(
+            `${lineas.join(N)}${N}${N}` +
+              'Ya se pueden citar: búscalos con "buscar_fuentes" o "mis_fuentes" y usa la clave AR ' +
+              'que te devuelva. NO escribas la cita a mano.',
+          );
+        }
+      }
       if (sinDoi.length > 0) {
         const aMano = await propiasService.importarAMano({ userId: licencia.userId, fuentes: sinDoi });
         lineas.push(
@@ -3456,6 +3503,8 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         'SU MENDELEY que conectó desde su perfil en la web, lo que subió de Scopus, Web of ' +
         'Science o SciELO, y lo que guardó por DOI. Dice cuántas tiene, de dónde vienen y ' +
         'cuándo se actualizaron, y las lista por páginas con la clave de cada una para citarla. ' +
+        'Con "actualizar": true trae antes lo nuevo de su Zotero y su Mendeley: úsalo cuando ' +
+        'diga que acaba de añadir algo allí, en vez de mandarle a pulsar nada en la web. ' +
         'ÚSALA cuando pregunte por SU ZOTERO, SU MENDELEY, su colección o su carpeta, o por ' +
         '«mis fuentes», «mi biblioteca», «qué tengo». SÍ TIENES ACCESO a lo que trajo de ' +
         'Zotero y de Mendeley: es por aquí, no por otro conector. ' +
@@ -3470,8 +3519,12 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         'entera de cada fuente y llénala con eso.',
       inputSchema: ESQUEMA_MIS_FUENTES,
     },
-    async ({ pagina, origen, detalle = false }) => {
+    async ({ pagina, origen, detalle = false, actualizar = false }) => {
       await licenseService.recordUsage({ licenseId: licencia.id, tool: 'mis_fuentes' });
+
+      // Lo nuevo de su Zotero o su Mendeley, traído aquí mismo: antes se le
+      // mandaba a la web a pulsar «Actualizar ahora» y volver (6-dic-2026).
+      const alDia = actualizar ? await propiasService.ponerAlDia(licencia.userId) : null;
 
       const b = await propiasService.biblioteca(licencia.userId, { pagina, origen, detalle });
       const zotero = b.zotero;
@@ -3486,7 +3539,22 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
       // Lo que explica una lista vacía o corta. Va antes que la lista porque es
       // lo primero que el tesista necesita saber si esperaba ver algo.
       const avisos = [];
-      if (zotero?.trayendo) {
+      if (alDia) {
+        const dicho = { 'al dia': 'se acaba de poner al día', sigue: 'se sigue trayendo', error: 'no se pudo poner al día' };
+        const partes = [
+          alDia.zotero && `su Zotero ${dicho[alDia.zotero]}`,
+          alDia.mendeley && `su Mendeley ${dicho[alDia.mendeley]}`,
+        ].filter(Boolean);
+        avisos.push(
+          partes.length > 0
+            ? `Actualizado ahora: ${partes.join('; ')}.` +
+                (Object.values(alDia).includes('sigue')
+                  ? ' Si aún falta algo, vuelve a pedir la lista en un minuto, sin mandarle a la web.'
+                  : '')
+            : 'No hacía falta actualizar: no tiene Zotero ni Mendeley con colección elegida, o se trajo hace menos de un minuto.',
+        );
+      }
+      if (zotero?.trayendo && !alDia) {
         avisos.push(
           'Su Zotero se está trayendo AHORA MISMO: puede que falten fuentes. Que vuelva a ' +
             'pedirlo en un par de minutos.',
@@ -3516,9 +3584,9 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
             'esperar no lo arregla. Casi siempre es porque en Zotero tiene solo PDFs sueltos, ' +
             'sin autor ni fecha, y un PDF sin ficha no se puede citar. Dile que abra el Zotero de ' +
             'ESCRITORIO (la web de Zotero no tiene esta opción), seleccione los PDFs, clic ' +
-            'derecho → «Recuperar metadatos del PDF», sincronice y pulse «Actualizar ahora» en ' +
-            '«Tu Zotero». Los que no se resuelvan (sin DOI) puede subirlos en «Mis fuentes» y ' +
-            'llenar la ficha a mano.',
+            'derecho → «Recuperar metadatos del PDF» y sincronice; luego tú llamas a "mis_fuentes" ' +
+            'con "actualizar": true. Los LIBROS puedes guardarlos tú con "anadir_a_mis_fuentes" y ' +
+            'su ISBN. Lo demás sin DOI puede subirlo en «Mis fuentes» y llenar la ficha a mano.',
         );
       }
       if (zotero?.error) {
@@ -3672,9 +3740,10 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
             ? 'Para las que traten de un tema concreto, "buscar_fuentes" busca dentro de estas ' +
               'y te da el resumen de cada una. '
             : '') +
-          'Si falta una que tiene en Zotero o en Mendeley, puede que no esté en la colección o ' +
-          'carpeta elegida o que no se haya actualizado aún: en su perfil, «Tu Zotero» o «Tu ' +
-          'Mendeley» → «Actualizar ahora».',
+          'Si falta una que tiene en Zotero o en Mendeley, vuelve a llamar a "mis_fuentes" con ' +
+          '"actualizar": true: la trae en ese momento, sin mandarle a la web. Si aun así no ' +
+          'aparece, es que no está en la colección o carpeta que eligió. Si es un LIBRO, también ' +
+          'puedes guardarlo tú con "anadir_a_mis_fuentes" y su ISBN. NUNCA le pidas el PDF para citarlo.',
       );
     },
   );

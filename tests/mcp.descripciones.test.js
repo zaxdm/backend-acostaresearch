@@ -149,7 +149,22 @@ test('mis_fuentes responde a quien pregunta por su Zotero', () => {
 test('mis_fuentes no pide nada obligatorio: «entra a mi Zotero» no trae tema', () => {
   const e = esquema('mis_fuentes');
   assert.equal(e.required, undefined);
-  assert.deepEqual(Object.keys(e.properties).sort(), ['detalle', 'origen', 'pagina']);
+  assert.deepEqual(Object.keys(e.properties).sort(), ['actualizar', 'detalle', 'origen', 'pagina']);
+});
+
+test('mis_fuentes trae su Zotero en el momento en vez de mandarle a «Actualizar ahora»', () => {
+  const d = descripcion('mis_fuentes');
+  assert.match(d, /"actualizar": true/);
+  assert.match(esquema('mis_fuentes').properties.actualizar.description, /acaba de añadir/);
+});
+
+test('anadir_a_mis_fuentes guarda libros por ISBN y no pide el PDF', () => {
+  const d = descripcion('anadir_a_mis_fuentes');
+  assert.match(d, /"isbns"/);
+  assert.match(d, /NO hace falta su PDF/);
+  const e = esquema('anadir_a_mis_fuentes');
+  assert.ok(e.properties.isbns, 'acepta isbns');
+  assert.ok(!(e.required ?? []).includes('dois'), 'dois ya no es obligatorio: un libro va solo con ISBN');
 });
 
 test('mis_fuentes sabe recibir la matriz de artículos del asesor', () => {

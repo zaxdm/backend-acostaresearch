@@ -7,7 +7,9 @@
  * sola licencia: `redactar` entregaba el método sin mirar el tema. Esto fija
  * que sin tema guardado solo sale la fase del tema, que otra investigación no
  * recibe el método (y deja la alerta OTRO_TEMA), que el tema no se reescribe
- * por otro con trabajo guardado, y que el Word de otro tema no se trabaja.
+ * por otro con trabajo guardado. Desde el 6-dic-2026 humanizar y bajar la
+ * similitud sirven para CUALQUIER documento: el Word de otro tema se trabaja,
+ * con un aviso de que no va a las fases, y no deja alerta.
  */
 
 const test = require('node:test');
@@ -186,10 +188,26 @@ test('sin tema guardado, otra fase no se entrega ni se cobra', async () => {
   assert.equal(usos.at(-1).ok, false);
 });
 
-test('tampoco las herramientas de apoyo, como el humanizador', async () => {
+test('el humanizador sale sin tema guardado y con cualquier tema (6-dic-2026)', async () => {
   proyecto = { tema: null, stages: [] };
   servidor();
-  assert.match(await llamar('redactar', { capitulo: 'humanizador', mensaje: 'humaniza' }), /HACE FALTA EL TEMA/);
+  assert.match(await llamar('redactar', { capitulo: 'humanizador', mensaje: 'humaniza' }), PASO);
+
+  proyecto = { tema: TEMA, stages: CON_TRABAJO };
+  servidor();
+  const texto = await llamar('redactar', {
+    capitulo: 'humanizador',
+    mensaje: 'humaniza mi otro trabajo',
+    tema: 'Gestión de inventarios y rentabilidad en una ferretería de Trujillo',
+  });
+  assert.match(texto, PASO);
+  assert.equal(alertas.length, 0);
+});
+
+test('qué herramientas sirven para cualquier documento', () => {
+  assert.equal(tema.esDeCualquierDocumento({ code: 'humanizador', displayName: 'Humanizador académico' }), true);
+  assert.equal(tema.esDeCualquierDocumento({ code: 'bajar-similitud', displayName: 'Bajar la similitud' }), true);
+  assert.equal(tema.esDeCualquierDocumento({ code: 'marco-teorico', displayName: '3 · Marco teórico' }), false);
 });
 
 test('con tema guardado y el mismo tema, se entrega', async () => {
@@ -280,13 +298,27 @@ test('con trabajo guardado, ajustar el mismo título sí se guarda', async () =>
 
 // ── El Word subido ────────────────────────────────────────────────────────
 
-test('el Word de otro tema no se trabaja', async () => {
+test('el Word de otro tema se humaniza, con aviso de que no va a las fases', async () => {
   proyecto = { tema: TEMA, stages: CON_TRABAJO };
   documentoSubido = { nombre: 'tesis-pepe.docx', texto: 'Inventario, ferretería, método ABC, rentabilidad.' };
   servidor();
   const texto = await llamar('ver_mi_documento', {});
-  assert.match(texto, /no parece de su tesis/);
-  assert.equal(alertas[0].kind, 'OTRO_TEMA');
+  assert.match(texto, /NO es de su tesis/);
+  assert.match(texto, /HUMANIZAR/);
+  assert.match(texto, /Documento: «tesis-pepe.docx»/);
+  assert.equal(alertas.length, 0);
+});
+
+test('al subir un Word de otro tema no pasa a las fases', () => {
+  const ajeno = 'Inventario, ferretería, método ABC, rentabilidad.';
+  const conTema = { tema: TEMA };
+  assert.equal(tema.subidaDeOtroTema({ productCode: 'METODO_TESIS', proyecto: conTema, textoDocumento: ajeno }), true);
+  assert.equal(
+    tema.subidaDeOtroTema({ productCode: 'METODO_TESIS', proyecto: conTema, textoDocumento: 'La motivación y el rendimiento académico…' }),
+    false,
+  );
+  assert.equal(tema.subidaDeOtroTema({ productCode: 'METODO_TESIS', proyecto: { tema: null }, textoDocumento: ajeno }), false);
+  assert.equal(tema.subidaDeOtroTema({ productCode: 'HUMANIZADOR_ACADEMICO', proyecto: conTema, textoDocumento: ajeno }), false);
 });
 
 test('el Word de su tema sí, y sin tema guardado se pide tomarlo de ahí', async () => {

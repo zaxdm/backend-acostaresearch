@@ -340,8 +340,56 @@ async function revisarDocumento({ licencia, proyecto, textoDocumento, nombre, ob
   };
 }
 
+/**
+ * ¿Es una herramienta que sirve para cualquier documento? (6-dic-2026)
+ *
+ * Humanizar y bajar la similitud no producen la tesis: arreglan un texto que ya
+ * existe. Una tesista con el método preguntó por qué no podía humanizar otro
+ * trabajo suyo, y Benicio decidió que se pueda con cualquier documento. Lo
+ * atado al tema siguen siendo las fases que la escriben.
+ */
+function esDeCualquierDocumento(skill) {
+  return /humaniz|similitud/i.test(`${skill?.displayName ?? ''} ${skill?.code ?? ''}`);
+}
+
+/**
+ * El aviso para Claude cuando el Word subido no es de su investigación, o null.
+ *
+ * Ya no frena: ese Word se puede humanizar o bajarle la similitud. Pero no es su
+ * tesis, y Claude no lo puede usar para las fases ni tomar de él el tema.
+ */
+function avisoDeDocumentoAparte({ proyecto, textoDocumento, nombre, obra }) {
+  const guardado = String(proyecto?.tema ?? '').trim();
+  if (!guardado || !String(textoDocumento ?? '').trim()) return null;
+  if (documentoEsDelTema(guardado, textoDocumento).mismo) return null;
+  return (
+    `«${citar(nombre, 80)}» NO es de ${obra} («${citar(guardado)}»). Se puede HUMANIZAR o BAJARLE LA ` +
+    'SIMILITUD igual: eso sirve para cualquier documento. Pero NO lo uses para las fases del método ni ' +
+    'guardes nada de él con "guardar_capitulo", y NO cambies el tema guardado por el suyo. Si te pide ' +
+    `trabajar en él una fase del método (marco teórico, resultados…), dile con respeto que el método es para ${obra}.`
+  );
+}
+
+/**
+ * ¿El Word que acaba de subir es de otra investigación? (6-dic-2026)
+ *
+ * Al subirlo por el enlace, sus capítulos pasaban a las fases y su formato al
+ * proyecto. Si se sube un trabajo aparte para humanizarlo, eso pisaría su tesis
+ * y abriría la puerta a llevar otra tesis por ahí. Solo en los productos con el
+ * tema atado y con un tema guardado; ante la duda, no lo es.
+ */
+function subidaDeOtroTema({ productCode, proyecto, textoDocumento }) {
+  if (!aplica({ productCode })) return false;
+  const guardado = String(proyecto?.tema ?? '').trim();
+  if (!guardado || !String(textoDocumento ?? '').trim()) return false;
+  return !documentoEsDelTema(guardado, textoDocumento).mismo;
+}
+
 module.exports = {
   aplica,
+  esDeCualquierDocumento,
+  avisoDeDocumentoAparte,
+  subidaDeOtroTema,
   conVarias,
   comparar,
   documentoEsDelTema,

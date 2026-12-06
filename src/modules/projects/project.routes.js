@@ -9,6 +9,7 @@ const { ForbiddenError, NotFoundError, ValidationError } = require('../../shared
 const { ROLES } = require('../../config/constants');
 const { mensajeEnlaceNoVale } = require('../../shared/utils/enlaceNoVale');
 const licenseService = require('../licensing/license.service');
+const temaAtado = require('../licensing/license.tema');
 const { perfilDe } = require('../productos/producto.perfil');
 const projectService = require('./project.service');
 const {
@@ -173,6 +174,18 @@ async function tieneLicenciaVigente(userId, productCode) {
       l.status === 'ACTIVE' &&
       (!l.expiresAt || new Date(l.expiresAt) > ahora),
   );
+}
+
+/** ¿El Word recién subido es de otra investigación que la de su tema? Ante la duda, no. */
+async function esDeOtraInvestigacion(userId, productCode) {
+  try {
+    const proyecto = await projectRepository.buscar(userId, productCode);
+    if (!proyecto?.tema) return false;
+    const doc = await documentoService.textoParaElTema(userId, productCode);
+    return temaAtado.subidaDeOtroTema({ productCode, proyecto, textoDocumento: doc?.texto });
+  } catch {
+    return false;
+  }
 }
 
 const cuerpoDeFormato = express.raw({ type: () => true, limit: MAXIMO_BYTES });
@@ -476,20 +489,29 @@ router.post(
       throw new ForbiddenError('Tu licencia no está vigente, así que no se puede guardar el documento.');
     }
 
+    // Un trabajo de otra investigación se sube para humanizarlo o bajarle la
+    // similitud (6-dic-2026): se guarda, pero no pisa su tesis ni su formato.
+    const aparte = await esDeOtraInvestigacion(userId, productCode);
+
     // Si su Word ya viene con el formato de su universidad, su tesis sale con él.
-    const formato = await projectService.formatoDesdeSuWord({ userId, productCode, buffer: req.body, nombre: subido.nombre });
+    const formato = aparte
+      ? null
+      : await projectService.formatoDesdeSuWord({ userId, productCode, buffer: req.body, nombre: subido.nombre });
 
     // Y sus capítulos pasan a sus fases, como el avance del panel (ver `avance.service`).
-    const avance = await avanceService.tambienComoAvance({ userId, productCode, buffer: req.body, nombre: subido.nombre });
+    const avance = aparte
+      ? null
+      : await avanceService.tambienComoAvance({ userId, productCode, buffer: req.body, nombre: subido.nombre });
 
     return ok(
       res,
-      { documento: subido, formato, avance },
+      { documento: subido, formato, avance, aparte },
       {
         message:
           mensajeDeSubida(subido, 'Vuelve a tu conversación y di «ya lo subí».') +
-          avanceService.mensajeDeFasesDesdeElDocumento(avance) +
-          projectService.mensajeDeFormatoDeSuWord(formato),
+          (aparte
+            ? ' Como no es de tu investigación, se puede humanizar o bajarle la similitud, pero no pasa a tus fases.'
+            : avanceService.mensajeDeFasesDesdeElDocumento(avance) + projectService.mensajeDeFormatoDeSuWord(formato)),
       },
     );
   }),

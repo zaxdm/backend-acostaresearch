@@ -817,10 +817,14 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
     return catalogo.find((s) => !projectService.esApoyo(s.displayName))?.code ?? null;
   }
 
-  async function frenoDeTema(skillCode, tema) {
+  async function frenoDeTema(skill, tema) {
     if (!CON_TEMA_ATADO) return null;
+    // 6-dic-2026: humanizar (y bajar la similitud) sirve para CUALQUIER
+    // documento, también uno que no es de su investigación. Lo atado al tema
+    // son las fases del método.
+    if (temaAtado.esDeCualquierDocumento(skill)) return null;
     try {
-      if (skillCode === (await claveDeLaFaseDelTema())) return null;
+      if (skill.code === (await claveDeLaFaseDelTema())) return null;
       const proyecto = await projectRepository.buscar(licencia.user.id, licencia.productCode);
       const freno = await temaAtado.revisarEntrega({ licencia, proyecto, tema, obra: SU_OBRA });
       return freno?.texto ?? null;
@@ -830,25 +834,25 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
     }
   }
 
-  /** ¿El Word subido es de otro tema? Solo se mira si hay tema guardado. */
-  async function frenoDeDocumento() {
-    if (!CON_TEMA_ATADO) return null;
+  /**
+   * ¿El Word subido es de otro tema? Solo se mira si hay tema guardado.
+   *
+   * Desde el 6-dic-2026 NO frena: se puede humanizar o bajar la similitud de
+   * cualquier documento. Devuelve el aviso que va delante de su texto, para que
+   * Claude no lo use en las fases ni cambie el tema por él, o ''.
+   */
+  async function avisoDeDocumentoDeOtroTema() {
+    if (!CON_TEMA_ATADO) return '';
     try {
       const proyecto = await projectRepository.buscar(licencia.user.id, licencia.productCode);
-      if (!proyecto?.tema) return null;
+      if (!proyecto?.tema) return '';
       const doc = await documentoService.textoParaElTema(licencia.user.id, licencia.productCode);
-      if (!doc) return null;
-      const freno = await temaAtado.revisarDocumento({
-        licencia,
-        proyecto,
-        textoDocumento: doc.texto,
-        nombre: doc.nombre,
-        obra: SU_OBRA,
-      });
-      return freno?.texto ?? null;
+      if (!doc) return '';
+      const aviso = temaAtado.avisoDeDocumentoAparte({ proyecto, textoDocumento: doc.texto, nombre: doc.nombre, obra: SU_OBRA });
+      return aviso ? `${aviso}${N}${N}` : '';
     } catch (error) {
       logger.error({ err: error, licenseId: licencia.id }, 'No se pudo comprobar el tema del documento');
-      return null;
+      return '';
     }
   }
 
@@ -859,8 +863,10 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
     if (proyecto?.tema) return '';
     return (
       `${SU_OBRA[0].toUpperCase()}${SU_OBRA.slice(1)} TODAVÍA NO TIENE TEMA GUARDADO, y sin él no se le ` +
-      'entregan las fases del método. Toma el título de este documento y guárdalo con "guardar_avance" ' +
-      `("tema"); si el documento no lo trae, pregúntaselo una sola vez.${N}${N}`
+      'entregan las fases del método. Si este documento es de SU investigación, toma el título de aquí y ' +
+      'guárdalo con "guardar_avance" ("tema"); si no lo trae, pregúntaselo una sola vez. Si solo quiere ' +
+      'humanizarlo o bajarle la similitud y no es su investigación, NO guardes su título como tema: ' +
+      `humanizar sirve para cualquier documento.${N}${N}`
     );
   }
 
@@ -1511,9 +1517,8 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
           reporte === 'todo' && capitulo
             ? null
             : await documentoService.ver(userId, productCode, { soloMarcados: true, reporte });
-        // Una licencia, un tema (22-nov-2026): el Word de otro tema no se trabaja.
-        const delOtroTema = enWord ? await frenoDeDocumento() : null;
-        if (delOtroTema) return texto(delOtroTema);
+        // Un Word de otro tema SÍ se humaniza (6-dic-2026); solo se avisa de que no va a las fases.
+        const avisoOtroTema = enWord ? await avisoDeDocumentoDeOtroTema() : '';
         if (reporte === 'rojo') {
           if (!enWord) {
             return texto(
@@ -1533,7 +1538,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         if (enWord?.tipoReporte && enWord.marcados > 0) {
           const saltados = new Set(fuera.map((x) => x.replace(/^¶/, '')));
           const lineas = enWord.lineas.filter((l) => !saltados.has(/^¶(\d+)/.exec(l)?.[1]));
-          return texto(respuestaLoMarcado({ ...enWord, lineas, modo: 'documento', tipo: reporte }));
+          return texto(avisoOtroTema + respuestaLoMarcado({ ...enWord, lineas, modo: 'documento', tipo: reporte }));
         }
         const enCapitulos = await redaccion.loMarcadoEnCapitulos(userId, productCode, {
           tipo: reporte,
@@ -2304,7 +2309,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
       // Sin tema guardado, o con una conversación de otro tema, no se entrega
       // nada salvo la fase del tema. Antes del cupo: lo que no se da no se cobra.
       // El porqué y la comparación, en `licensing/license.tema`.
-      const freno = await frenoDeTema(skill.code, tema);
+      const freno = await frenoDeTema(skill, tema);
       if (freno) {
         await anotarSinCobrar('NORMAL');
         return texto(freno);
@@ -4235,11 +4240,11 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
       await licenseService.recordUsage({ licenseId: licencia.id, tool: 'ver_mi_documento' });
 
       const leido = await documentoService.ver(licencia.user.id, licencia.productCode, { desde, soloMarcados });
-      // Una licencia, un tema (22-nov-2026): el Word de otro tema no se trabaja, y
-      // sin tema guardado el título se toma de aquí. Solo en la primera tanda.
-      const delOtroTema = leido && !desde ? await frenoDeDocumento() : null;
-      if (delOtroTema) return texto(delOtroTema);
-      const temaPorGuardar = leido && !desde ? await avisoDeTemaPorGuardar() : '';
+      // Una licencia, un tema: un Word de otro tema SÍ se humaniza (6-dic-2026),
+      // con un aviso de que no va a las fases; sin tema guardado, el título se
+      // toma de aquí si es de su investigación. Solo en la primera tanda.
+      const avisoOtroTema = leido && !desde ? await avisoDeDocumentoDeOtroTema() : '';
+      const temaPorGuardar = leido && !desde ? avisoOtroTema || (await avisoDeTemaPorGuardar()) : '';
       if (leido && soloMarcados) return texto(temaPorGuardar + respuestaMarcados(leido));
       if (!leido) {
         /**

@@ -259,6 +259,29 @@ test('con reporte de similitud, lo marcado que queda casi igual se rechaza y lo 
   assert.deepEqual(rehecho.rechazados, []);
 });
 
+test('lo reescrito en una ronda floja vuelve a salir si no pasa el control de hoy', async () => {
+  const flojo =
+    'El alto número de jueces provisionales viene de tiempo atrás y empeora porque el Estado no convoca concursos públicos.';
+  const bueno = 'La independencia judicial depende de que los magistrados tengan una plaza estable y protegida.';
+  await servicio.subir({ userId: 'u1', productCode: 'METODO', buffer: docx([flojo, bueno]), nombre: 'Mi tesis.docx' });
+  // Ronda vieja, sin reporte: se guardó casi igual.
+  disco.set('p1:reescritos', {
+    1: { original: flojo, texto: `Hoy, ${flojo[0].toLowerCase()}${flojo.slice(1)}` },
+    2: { original: bueno, texto: 'Que los magistrados tengan plaza estable y protegida sostiene la independencia del juez.' },
+  });
+  const palabras = (t) => t.split(/\s+/).map((w) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''));
+  disco.set('p1:reporteSimilitud', {
+    tipo: 'similitud',
+    porcentaje: 60,
+    palabras: [...palabras(flojo), ...palabras(bueno)].join(' '),
+    ia: '1'.repeat(palabras(flojo).length + palabras(bueno).length),
+  });
+
+  const leido = await servicio.ver('u1', 'METODO', { soloMarcados: true, reporte: 'similitud' });
+  assert.equal(leido.pendientes, 1);
+  assert.match(leido.lineas[0], /^¶1 \(100 % coincide\) \[ya reescrito, pero sigue cerca de la fuente: hazlo de nuevo\]/);
+});
+
 test('sin reporte ni rojo, «todo» da toda la prosa pendiente con la voz guardada', async () => {
   await servicio.subir({
     userId: 'u1',

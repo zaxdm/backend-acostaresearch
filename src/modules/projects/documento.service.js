@@ -472,7 +472,17 @@ function verMarcados(parrafos, reporte, { citados, reescritos, bloqueados, desde
   const esSimilitud = reporte.tipo === 'similitud';
   const cuenta = (c) => (esSimilitud ? reporteIa.marcadoEnSimilitud(c) : c?.marcado);
   const marcados = parrafos.filter((p) => cuenta(cruce.get(p.id)) && humanizable(p, bloqueados));
-  const pendientes = marcados.filter((p) => !reescritos[p.id] && p.id >= desde);
+  // Lo ya reescrito vuelve si no pasa el control de hoy: al volver a subir el mismo Word se heredaban
+  // las reescrituras de una ronda con reglas viejas y no se tocaban más (7-dic-2026, 21 % → 18 %).
+  const noBasta = (p) =>
+    esSimilitud &&
+    Boolean(
+      exigente.motivo(p.texto, reescritos[p.id].texto, {
+        intocables: reescritos[p.id].intocables,
+        halladas: cruce.get(p.id).tramos,
+      }),
+    );
+  const pendientes = marcados.filter((p) => (!reescritos[p.id] || noBasta(p)) && p.id >= desde);
 
   const lineas = [];
   let largo = 0;
@@ -483,7 +493,9 @@ function verMarcados(parrafos, reporte, { citados, reescritos, bloqueados, desde
       break;
     }
     const cita = citados[parrafo.id] ? ' [citado]' : '';
-    const linea = `¶${parrafo.id} (${cruce.get(parrafo.id).porcentaje} % ${esSimilitud ? 'coincide' : 'IA'})${cita}${esSimilitud ? reporteIa.lineaDeTramos(cruce.get(parrafo.id)) : ''} ${citados[parrafo.id] ?? parrafo.texto}`;
+    // Se reescribe desde el original, que es contra lo que mide el control.
+    const otraVez = reescritos[parrafo.id] ? ' [ya reescrito, pero sigue cerca de la fuente: hazlo de nuevo]' : '';
+    const linea = `¶${parrafo.id} (${cruce.get(parrafo.id).porcentaje} % ${esSimilitud ? 'coincide' : 'IA'})${cita}${otraVez}${esSimilitud ? reporteIa.lineaDeTramos(cruce.get(parrafo.id)) : ''} ${citados[parrafo.id] ?? parrafo.texto}`;
     lineas.push(linea);
     largo += linea.length;
   }
@@ -776,7 +788,12 @@ async function humanizarEnSuTurno(userId, productCode, cambios, deshacer) {
       continue;
     }
 
-    reescritos[id] = { original: parrafo.texto, texto: limpio };
+    reescritos[id] = {
+      original: parrafo.texto,
+      texto: limpio,
+      // Para no volver a pedir un párrafo que pasó con un tramo que no se puede cambiar.
+      ...(intocables?.length ? { intocables } : {}),
+    };
     if (antes.length > 0) citados[id] = texto;
     guardados += 1;
     // En rojo solo una parte: lo demás se copia tal cual y no cuenta como sin reescribir.

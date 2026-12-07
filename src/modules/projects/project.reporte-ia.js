@@ -63,7 +63,12 @@ function esColorDeCoincidencia(hex) {
   if (!m) return false;
   const [r, g, b] = m.slice(1).map((x) => parseInt(x, 16));
   const amarilloDelWord = r > 230 && g > 230 && b < 90;
-  return Math.max(r, g, b) - Math.min(r, g, b) >= 60 && !amarilloDelWord;
+  const saturacion = Math.max(r, g, b) - Math.min(r, g, b);
+  // Desde dic-2026 Turnitin resalta en pastel (lila #ecdffe, rosado #fedce7,
+  // menta #c1ecdf, celeste #d6e5fb): claros y con poca diferencia entre canales.
+  // Los grises y blancos (#fefefe, #f8f8f8) siguen fuera.
+  const pastel = Math.min(r, g, b) >= 170 && saturacion >= 25;
+  return (saturacion >= 60 || pastel) && !amarilloDelWord;
 }
 
 /** «Sólo generado con IA» es celeste; «parafraseado con IA», morado. Los dos cuentan. */

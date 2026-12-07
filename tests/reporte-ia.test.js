@@ -173,3 +173,12 @@ test('los píxeles de pdfjs pasan a PNG, también el gris de un bit', () => {
   const bit = PNG.sync.read(aPng({ width: 3, height: 1, kind: 1, data: Uint8Array.from([0b10100000]) }));
   assert.deepEqual([bit.data[0], bit.data[4], bit.data[8]], [255, 0, 255]);
 });
+
+test('similitud: los resaltados pastel de Turnitin (dic-2026) cuentan; grises, blancos y el amarillo del Word no', () => {
+  for (const c of ['#ecdffe', '#fedce7', '#c1ecdf', '#d6e5fb', '#7533e7', '#cb1476']) {
+    assert.equal(r.esColorDeCoincidencia(c), true, c);
+  }
+  for (const c of ['#fefefe', '#f8f8f8', '#ffffff', '#111111', '#636363', '#ffff00', '#f0f0e8']) {
+    assert.equal(r.esColorDeCoincidencia(c), false, c);
+  }
+});

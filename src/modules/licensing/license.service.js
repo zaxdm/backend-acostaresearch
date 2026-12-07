@@ -573,6 +573,76 @@ async function tieneCuentaYa(email) {
   }
 }
 
+const fechaCorta = (fecha) =>
+  new Intl.DateTimeFormat('es-PE', { dateStyle: 'medium', timeZone: 'America/Lima' }).format(fecha);
+
+/**
+ * Los compradores que ya tienen lo que se les va a vender (7-dic-2026).
+ *
+ * Dos casos, con un detalle por correo:
+ * - Un código del mismo producto sin canjear y sin caducar: se bloquea siempre.
+ *   Ese código ya hace lo mismo; si se quiere otro, se anula antes.
+ * - Una licencia del producto no revocada: se bloquea salvo que el
+ *   administrador marque `esRenovacion`, porque canjear otro código alarga ese
+ *   acceso en vez de dar uno nuevo. El campo `body.esRenovacion` es lo que el
+ *   panel mira para ofrecer la casilla.
+ */
+async function quienesYaLoTienen({ producto, correos, esRenovacion }) {
+  if (correos.length === 0) return [];
+  const ahora = new Date();
+
+  const [pendientes, licencias] = await Promise.all([
+    prisma.activationCode.findMany({
+      where: {
+        productCode: producto,
+        buyerEmail: { in: correos },
+        status: 'AVAILABLE',
+        OR: [{ expiresAt: null }, { expiresAt: { gt: ahora } }],
+      },
+      select: { buyerEmail: true, hint: true },
+    }),
+    esRenovacion
+      ? []
+      : prisma.license.findMany({
+          where: {
+            productCode: producto,
+            status: { not: 'REVOKED' },
+            acostaiaDeId: null,
+            user: { email: { in: correos } },
+          },
+          select: { expiresAt: true, user: { select: { email: true } } },
+        }),
+  ]);
+
+  const detalles = [];
+  for (const correo of correos) {
+    const igual = (otro) => otro?.toLowerCase() === correo.toLowerCase();
+
+    const codigo = pendientes.find((p) => igual(p.buyerEmail));
+    if (codigo) {
+      detalles.push({
+        field: 'body.buyerEmails',
+        message: `${correo} ya tiene un código de este producto sin canjear (…${codigo.hint}). Anúlalo antes si quieres darle otro.`,
+      });
+      continue;
+    }
+
+    const licencia = licencias.find((l) => igual(l.user?.email));
+    if (licencia) {
+      const plazo = !licencia.expiresAt
+        ? 'sin caducidad'
+        : licencia.expiresAt > ahora
+          ? `vence el ${fechaCorta(licencia.expiresAt)}`
+          : `venció el ${fechaCorta(licencia.expiresAt)}`;
+      detalles.push({
+        field: 'body.esRenovacion',
+        message: `${correo} ya tiene este acceso (${plazo}). Si es una renovación, marca «Es renovación».`,
+      });
+    }
+  }
+  return detalles;
+}
+
 function avisarDelCodigo({ buyerEmail, codigos, planName, expiresAt, conector = true }) {
   // Con el conector va también la guía de instalación en PDF (26-oct): quien
   // recibe el código es un cliente nuevo y lo primero que necesita es instalarlo.
@@ -818,6 +888,12 @@ const licenseService = {
     // administrador— y el ganador recibe su propio correo, no el de una compra.
     revisarBuzon = true,
     avisar = true,
+    // Solo el panel lo enciende: no deja venderle a alguien lo que ya tiene.
+    // El sorteo no pasa por aquí: su ganador recibe el premio igual.
+    revisarRepetidos = false,
+    // El administrador confirma que es una renovación: el canje alargará el
+    // acceso que ya tiene (ver `redeemCode`), así que la licencia no estorba.
+    esRenovacion = false,
   }) {
     const producto = productCode ?? env.LICENSE_PRODUCT_CODE;
     // Se lee siempre, no solo cuando hay que mandar correo: de aquí sale el
@@ -857,6 +933,17 @@ const licenseService = {
         })),
         'Hay correos que no pueden recibir el código.',
       );
+    }
+
+    if (revisarRepetidos) {
+      const repetidos = await quienesYaLoTienen({
+        producto,
+        correos: compradores.filter(Boolean),
+        esRenovacion,
+      });
+      if (repetidos.length > 0) {
+        throw new ValidationError(repetidos, 'Hay compradores que ya tienen este producto.');
+      }
     }
 
     const codigos = [];

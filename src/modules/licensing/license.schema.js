@@ -53,6 +53,9 @@ const generateCodesSchema = z
     // Lo realmente cobrado, en soles. Omitirlo toma el precio del plan, que es lo
     // normal: se cobra el precio de la web y teclearlo otra vez solo añade erratas.
     importe: z.coerce.number().nonnegative().max(100000).optional(),
+    // Si el comprador ya tiene el producto, el panel no genera otro código salvo
+    // que esto diga que es una renovación (el canje alarga su acceso).
+    esRenovacion: z.boolean().default(false),
   })
   .superRefine((datos, ctx) => {
     if (datos.buyerEmail && datos.buyerEmails) {

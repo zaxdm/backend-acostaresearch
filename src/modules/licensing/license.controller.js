@@ -17,6 +17,8 @@ const licenseController = {
     const resultado = await licenseService.generateCodes({
       ...resto,
       createdById: req.user.id,
+      // Desde el panel no se le vende a nadie lo que ya tiene (7-dic-2026).
+      revisarRepetidos: true,
       // Los de un administrador de país nacen con su etiqueta; los del dueño, sin ella.
       pais: req.alcance.dePais ? req.alcance.pais : null,
       expiresAt: expiraEnDias ? addDays(new Date(), expiraEnDias) : undefined,

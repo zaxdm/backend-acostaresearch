@@ -225,6 +225,40 @@ test('humanizar: guarda lo aprobado, rechaza lo que cambia datos, y lo descarga 
   assert.equal(deshecho.humanizados, 0);
 });
 
+test('con reporte de similitud, lo marcado que queda casi igual se rechaza y lo limpio no se mide', async () => {
+  const marcado =
+    'El alto número de jueces provisionales viene de tiempo atrás y empeora porque el Estado no convoca concursos públicos.';
+  const limpio = 'Nuestra posición como equipo es que la reforma tiene que empezar por los concursos de méritos.';
+  await servicio.subir({ userId: 'u1', productCode: 'METODO', buffer: docx([marcado, limpio]), nombre: 'Mi tesis.docx' });
+  const palabras = (t) => t.split(/\s+/).map((w) => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''));
+  disco.set('p1:reporteSimilitud', {
+    tipo: 'similitud',
+    porcentaje: 50,
+    palabras: [...palabras(marcado), ...palabras(limpio)].join(' '),
+    ia: '1'.repeat(palabras(marcado).length) + '0'.repeat(palabras(limpio).length),
+  });
+
+  const r = await servicio.humanizar('u1', 'METODO', [
+    {
+      p: 1,
+      texto: 'Hoy, el alto número de jueces provisionales viene de tiempo atrás y empeora porque el Estado no convoca concursos públicos.',
+    },
+    { p: 2, texto: 'Como equipo, nuestra posición es que la reforma tiene que empezar por los concursos de méritos.' },
+  ]);
+  assert.equal(r.guardados, 1);
+  assert.deepEqual(r.rechazados.map((x) => x.p), [1]);
+  assert.match(r.rechazados[0].motivo, /TURNITIN LO MARCÓ/);
+
+  const rehecho = await servicio.humanizar('u1', 'METODO', [
+    {
+      p: 1,
+      texto: 'Las plazas sin titular se acumulan desde hace años, y cada convocatoria pública que el Estado deja pasar las multiplica.',
+    },
+  ]);
+  assert.equal(rehecho.guardados, 1);
+  assert.deepEqual(rehecho.rechazados, []);
+});
+
 test('sin reporte ni rojo, «todo» da toda la prosa pendiente con la voz guardada', async () => {
   await servicio.subir({
     userId: 'u1',

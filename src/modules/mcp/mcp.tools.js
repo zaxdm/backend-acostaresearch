@@ -161,6 +161,20 @@ const COMPLETAR_EN_LAS_FASES =
  * bajar-similitud: lo que no se negocia (las citas textuales) y la doble
  * restricción (alejarse de la fuente sin caer en prosa de modelo).
  */
+/**
+ * Lo que no se puede reescribir de un párrafo marcado por el reporte de
+ * similitud, para que el control de `project.similitud-exigente` no lo cuente.
+ */
+const CAMPO_INTOCABLES = {
+  type: 'array',
+  maxItems: 12,
+  items: { type: 'string', minLength: 3, maxLength: 400 },
+  description:
+    'Solo al bajar la similitud: los tramos de este párrafo que tienen que quedar tal cual (el título de una ' +
+    'tesis citada, el nombre de una ley, de un programa o de una institución en minúsculas). Copiados igual ' +
+    'que en el texto. Los nombres con mayúscula, las cifras, las fechas y lo que va entre comillas ya no cuentan.',
+};
+
 const REGLAS_DE_SIMILITUD = [
   'CÓMO BAJAR LA SIMILITUD CON EL REPORTE. Ya pidió bajarla: trabaja tanda a tanda sin enseñarle cada ' +
     'párrafo, salvo lo que haya que consultarle.',
@@ -188,6 +202,11 @@ const REGLAS_DE_SIMILITUD = [
     'va la cita, dónde se corta. Los términos técnicos se quedan como están. UNA SOLA PASADA A FONDO: lo ' +
     'que guardes no vuelve a salir hasta otro reporte, así que deja cada párrafo terminado la primera vez, ' +
     'empezando por los de más %; con 60 % o más, reescríbelo entero.',
+  '3a. EL SERVIDOR LO MIDE: rechaza el párrafo marcado que deje 6 o más palabras seguidas iguales al original ' +
+    'o que conserve más del 20 % de sus grupos de 4 palabras. No cuentan los nombres con mayúscula, las cifras, ' +
+    'las fechas, lo que va entre comillas, las citas (Autor, año) ni lo que pases en "intocables" de ese párrafo ' +
+    '(el título de una tesis citada, el nombre de una ley en minúsculas). Si lo rechaza, rehazlo desde cero con ' +
+    'otra estructura; no cambies dos palabras y lo vuelvas a mandar.',
   '3b. Para tramos cortos: reordena enumeraciones cuyo orden no importa, usa el sinónimo que el propio ' +
     'documento ya usa (nunca en título, objetivos, hipótesis, variables ni definiciones) y pasa «sustantivo ' +
     'de…» a verbo. No cambies un enunciado por otra fórmula común del campo («se relaciona de forma ' +
@@ -1393,6 +1412,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
               properties: {
                 p: { type: 'integer', minimum: 1, description: 'El número del párrafo: 7 para ¶7.' },
                 texto: { type: 'string', minLength: 1, maxLength: 16000, description: 'El párrafo nuevo entero.' },
+                intocables: CAMPO_INTOCABLES,
               },
               required: ['p', 'texto'],
               additionalProperties: false,
@@ -4503,6 +4523,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
                   maxLength: 16000,
                   description: 'El texto nuevo del párrafo entero, con sus marcas de cita si las tenía.',
                 },
+                intocables: CAMPO_INTOCABLES,
               },
               required: ['p', 'texto'],
               additionalProperties: false,

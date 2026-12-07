@@ -217,6 +217,16 @@
                 "minLength": 1,
                 "maxLength": 16000,
                 "description": "El párrafo nuevo entero."
+              },
+              "intocables": {
+                "type": "array",
+                "maxItems": 12,
+                "items": {
+                  "type": "string",
+                  "minLength": 3,
+                  "maxLength": 400
+                },
+                "description": "Solo al bajar la similitud: los tramos de este párrafo que tienen que quedar tal cual (el título de una tesis citada, el nombre de una ley, de un programa o de una institución en minúsculas). Copiados igual que en el texto. Los nombres con mayúscula, las cifras, las fechas y lo que va entre comillas ya no cuentan."
               }
             },
             "required": [
@@ -1019,6 +1029,16 @@
                 "minLength": 1,
                 "maxLength": 16000,
                 "description": "El texto nuevo del párrafo entero, con sus marcas de cita si las tenía."
+              },
+              "intocables": {
+                "type": "array",
+                "maxItems": 12,
+                "items": {
+                  "type": "string",
+                  "minLength": 3,
+                  "maxLength": 400
+                },
+                "description": "Solo al bajar la similitud: los tramos de este párrafo que tienen que quedar tal cual (el título de una tesis citada, el nombre de una ley, de un programa o de una institución en minúsculas). Copiados igual que en el texto. Los nombres con mayúscula, las cifras, las fechas y lo que va entre comillas ya no cuentan."
               }
             },
             "required": [

@@ -31,6 +31,7 @@ const reescritura = require('./project.reescritura');
 const citas = require('./project.citas');
 const reporteTurnitin = require('./project.reporte-ia');
 const controles = require('./project.humanizado-controles');
+const exigente = require('./project.similitud-exigente');
 const { enSerie } = require('../../shared/utils/enSerie');
 
 /** Caracteres por tanda de lo marcado: se lee y se reescribe en la misma vuelta. */
@@ -188,11 +189,19 @@ async function reescribirEnSuTurno({ userId, productCode, capitulo, parrafos, co
 
   const todos = bloques(texto);
   const porNumero = new Map(todos.filter((b) => b.n !== null).map((b) => [b.n, b]));
+  // Como en el Word subido: lo que marcó el reporte de similitud tiene que quedar lejos (7-dic-2026).
+  const similitud = corregirDatos ? null : await almacen.leerReporteSimilitud(proyecto.id).catch(() => null);
+  const cruceSimilitud = similitud
+    ? reporteTurnitin.cruzar(
+        similitud,
+        prosa(texto).map((b) => ({ id: b.n, texto: b.texto.trim() })),
+      )
+    : null;
   const rechazados = [];
   const avisos = [];
   let guardados = 0;
 
-  for (const { p, texto: nuevo } of parrafos) {
+  for (const { p, texto: nuevo, intocables } of parrafos) {
     const bloque = porNumero.get(Number(p));
     const rechazar = (motivo) => rechazados.push({ p, motivo });
     if (!bloque) {
@@ -225,6 +234,13 @@ async function reescribirEnSuTurno({ userId, productCode, capitulo, parrafos, co
     if (motivo) {
       rechazar(motivo);
       continue;
+    }
+    if (cruceSimilitud?.get(bloque.n)?.marcado) {
+      const lejos = exigente.motivo(quitarMarcas(bloque.texto), quitarMarcas(limpio), { intocables });
+      if (lejos) {
+        rechazar(lejos);
+        continue;
+      }
     }
     avisos.push(...controles.avisosDelParrafo(p, quitarMarcas(bloque.texto), quitarMarcas(limpio)));
     // La sangría o los espacios de delante se quedan como estaban.

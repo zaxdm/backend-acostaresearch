@@ -107,6 +107,35 @@ test('cambia párrafos sueltos, deja el resto tal cual y rechaza lo que rompe da
   assert.equal(etapas.at(-1).estado, 'EN_CURSO');
 });
 
+test('con reporte de similitud, un párrafo marcado y apenas retocado no se guarda', async () => {
+  const palabras = (t) => t.split(/\s+/).map(normalizar).filter(Boolean);
+  const bloquesDelPdf = redaccion.prosa(CAPITULO).map((b) => palabras(b.texto.replace(/\[AR[^\]]+\]/g, '')));
+  reportes.similitud = {
+    tipo: 'similitud',
+    porcentaje: 30,
+    palabras: bloquesDelPdf.flat().join(' '),
+    ia: bloquesDelPdf.map((ws, i) => (i === 1 ? '1' : '0').repeat(ws.length)).join(''),
+  };
+  const r = await redaccion.reescribirParrafos({
+    userId: 'u1',
+    productCode: 'METODO',
+    capitulo: 'marco-teorico',
+    parrafos: [{ p: 4, texto: 'Cabe destacar que la colaboración juega un papel crucial en el trabajo docente de 2024.' }],
+  });
+  assert.equal(r.guardados, 0);
+  assert.match(r.rechazados[0].motivo, /TURNITIN LO MARCÓ/);
+
+  // Corregir un dato no pasa por el control.
+  const dato = await redaccion.reescribirParrafos({
+    userId: 'u1',
+    productCode: 'METODO',
+    capitulo: 'marco-teorico',
+    corregirDatos: true,
+    parrafos: [{ p: 4, texto: 'Asimismo, cabe destacar que la colaboración juega un papel crucial en el trabajo docente de 2025.' }],
+  });
+  assert.equal(dato.guardados, 1);
+});
+
 test('el reporte se cruza con los capítulos guardados y lo reescrito deja de salir', async () => {
   const palabras = (t) => t.split(/\s+/).map(normalizar).filter(Boolean);
   const bloquesDelPdf = redaccion.prosa(CAPITULO).map((b) => palabras(b.texto.replace(/\[AR[^\]]+\]/g, '')));

@@ -26,6 +26,7 @@ const documento = require('./project.documento');
 const reescritura = require('./project.reescritura');
 const reporteIa = require('./project.reporte-ia');
 const controles = require('./project.humanizado-controles');
+const exigente = require('./project.similitud-exigente');
 const redaccion = require('./redaccion.service');
 const normas = require('./project.normas');
 const citas = require('./project.citas');
@@ -672,6 +673,9 @@ async function humanizarEnSuTurno(userId, productCode, cambios, deshacer) {
   const reescritos = await almacen.leerReescritosDeDocumento(proyecto.id);
   const citados = await almacen.leerCitasDeDocumento(proyecto.id);
   const probar = reescritura.probador(buffer);
+  // Lo que marcó el reporte de similitud tiene que quedar lejos de su texto de antes (7-dic-2026).
+  const similitud = await almacen.leerReporteSimilitud(proyecto.id).catch(() => null);
+  const cruceSimilitud = similitud ? reporteIa.cruzar(similitud, [...parrafos.values()]) : null;
 
   const rechazados = [];
   const avisos = [];
@@ -698,7 +702,7 @@ async function humanizarEnSuTurno(userId, productCode, cambios, deshacer) {
     deshechos += 1;
   }
 
-  for (const { p, texto: tal } of cambios) {
+  for (const { p, texto: tal, intocables } of cambios) {
     const id = Number(p);
     const parrafo = parrafos.get(id);
     const rechazar = (motivo) => rechazados.push({ p, motivo });
@@ -755,6 +759,13 @@ async function humanizarEnSuTurno(userId, productCode, cambios, deshacer) {
     if (motivo) {
       rechazar(motivo);
       continue;
+    }
+    if (cruceSimilitud?.get(id)?.marcado) {
+      const lejos = exigente.motivo(parrafo.texto, limpio, { intocables });
+      if (lejos) {
+        rechazar(lejos);
+        continue;
+      }
     }
 
     const prueba = probar(id, limpio);

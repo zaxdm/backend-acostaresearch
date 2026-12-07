@@ -257,9 +257,17 @@ function corridas(texto, contexto) {
  * El orden de las alternativas importa: los tres asteriscos van antes que los
  * dos, y los dos antes que uno, o el más corto casa primero y parte el más
  * largo por la mitad.
+ *
+ * LA CURSIVA NO SE ABRE PEGADA A UNA LETRA O A UN PARÉNTESIS
+ * -----------------------------------------------------------
+ * Una fórmula de Excel con dos multiplicaciones en la misma línea —«=RAIZ(p*(1-p)/n)
+ * y el margen con =INV.NORM.ESTAND(0,975)*error estándar»— se leía como una
+ * cursiva de un asterisco al otro y el Word perdía los dos (prueba de Sesiones
+ * del 7-dic-2026). La cursiva de verdad va separada de lo de antes y de lo de
+ * después: «el valor *p* fue»; la multiplicación, pegada: «p*(1-p)», «A2*B2».
  */
 const ENFASIS_RE =
-  /\*\*\*(?=\S)([^*]+?)(?<=\S)\*\*\*|\*\*(?=\S)([^*]+?)(?<=\S)\*\*|\*(?=[^\s*])([^*]+?)(?<=\S)\*|`([^`\n]+)`|(?<!!)\[([^\]\n]+)\]\(\s*([^)\s]+)\s*\)/g;
+  /\*\*\*(?=\S)([^*]+?)(?<=\S)\*\*\*|\*\*(?=\S)([^*]+?)(?<=\S)\*\*|(?<![A-Za-zÀ-ÿ0-9)\]])\*(?=[^\s*])([^*]+?)(?<=\S)\*(?![A-Za-zÀ-ÿ0-9(])|`([^`\n]+)`|(?<!!)\[([^\]\n]+)\]\(\s*([^)\s]+)\s*\)/g;
 
 function conEnfasis(texto) {
   const hijos = [];
@@ -1002,7 +1010,7 @@ function comoParrafos(texto, contexto = {}) {
  * «Autor:» y «Asesor:» delante de cada nombre, y el año al pie. Lo que no se
  * sabe —el grado, la mención, la ciudad— no se pone: se inventaría.
  */
-function portada({ tema, carrera, universidad, nombre, asesor, hoy = new Date(), conLogo = false, rotuloAutor = 'Autor: ', modalidad = null }) {
+function portada({ tema, carrera, universidad, nombre, asesor, hoy = new Date(), anio = null, conLogo = false, rotuloAutor = 'Autor: ', modalidad = null }) {
   const centrado = (texto, opciones = {}, rotulo = null) =>
     new Paragraph({
       // El rótulo en su propia corrida: el nombre queda entero y solo, como
@@ -1030,7 +1038,7 @@ function portada({ tema, carrera, universidad, nombre, asesor, hoy = new Date(),
   if (nombre) hojas.push(centrado(nombre, {}, rotuloAutor));
   if (asesor) hojas.push(centrado(`Asesor: ${asesor}`));
   hojas.push(hueco(4));
-  hojas.push(centrado(String(hoy.getFullYear())));
+  hojas.push(centrado(String(anio ?? hoy.getFullYear())));
 
   return hojas;
 }
@@ -1344,6 +1352,9 @@ async function armar({
   portadaInforme = null,
   // El año de la portada. Se pasa en las pruebas para que no cambie cada enero.
   hoy = new Date(),
+  // Solo las sesiones: el año del periodo del sílabo, que no es el de hoy
+  // cuando se planifica en diciembre el ciclo de enero. Nulo = el de `hoy`.
+  anioPortada = null,
   // Solo la tesis: el sitio del logo en la portada y, antes del índice, el
   // jurado, la dedicatoria y los agradecimientos (ver `paginasPreliminares`).
   paginasDeTesis = false,
@@ -1445,7 +1456,7 @@ async function armar({
                 indent: { firstLine: 0 },
               }),
             ]
-          : portada({ tema, carrera, universidad, nombre, asesor, hoy, conLogo: paginasDeTesis, rotuloAutor, modalidad })),
+          : portada({ tema, carrera, universidad, nombre, asesor, hoy, anio: anioPortada, conLogo: paginasDeTesis, rotuloAutor, modalidad })),
     // Con la carátula de su facultad, no: las hojas que piden las pone su
     // reglamento, y salían el jurado y «Texto.» donde no iban (30-nov-2026).
     ...(paginasDeTesis && !partes?.portada ? paginasPreliminares() : []),

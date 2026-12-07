@@ -771,7 +771,8 @@ const ESQUEMA_GUARDAR_AVANCE_DOCENTE = fromJsonSchema({
         'Lo mismo que el resumen pero por campos. Mándalo SIEMPRE que se fije uno de estos, además ' +
         'del resumen: el resumen se lee, los campos se usan. Las listas, enteras cada vez.\n\n' +
         'sesiones-fase0-silabo: alcance, desdeSemana, tipoInstitucion (eesp, iest, universidad u ' +
-        'otra), pais, gestion, componente, cursoOModulo, programa, curso, ciclo, creditos, horas, ' +
+        'otra), pais, gestion, componente, cursoOModulo, programa, curso, ciclo, periodo (con su año: ' +
+        '«2027-I»; da el año de la portada), creditos, horas, ' +
         'semanas, modalidad, competencias (lista), resultadoDelCurso, evaluacion, escala, ' +
         'notaMinima, enfoques (lista), areaSensible, unidadDePlanificacion (lista), duracionSesion, ' +
         'sesionesPorSemana, semanasDeInmersion, formatoPropio, secciones (lista), recursos, ' +

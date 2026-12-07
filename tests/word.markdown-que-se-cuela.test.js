@@ -60,6 +60,28 @@ test('una multiplicación no es una cursiva', async () => {
   assert.ok(cuerpo.includes('3 * 4 * 5'), cuerpo);
 });
 
+test('dos multiplicaciones de Excel en la misma línea no se vuelven cursiva', async () => {
+  // Prueba de Sesiones del 7-dic-2026: la guía de práctica salía con
+  // «=INV.NORM.ESTAND(0,975)error estándar», sin los dos asteriscos.
+  const linea = 'El error estándar con =RAIZ(p*(1-p)/n) y el margen con =INV.NORM.ESTAND(0,975)*error estándar.';
+  const cuerpo = await visible(linea);
+
+  assert.ok(cuerpo.includes('p*(1-p)/n'), cuerpo);
+  assert.ok(cuerpo.includes('(0,975)*error'), cuerpo);
+});
+
+test('celdas multiplicadas, pegadas, tampoco: «=A2*B2*C2»', async () => {
+  const cuerpo = await visible('En D2 escribe =A2*B2*C2 y cópiala hacia abajo.');
+
+  assert.ok(cuerpo.includes('=A2*B2*C2'), cuerpo);
+});
+
+test('la cursiva de un símbolo sigue saliendo: «el valor *p* fue (*M* = 3)»', async () => {
+  const cuerpo = await visible('El valor *p* fue menor que .05 (*M* = 3,2).');
+
+  assert.ok(!cuerpo.includes('*'), cuerpo);
+});
+
 test('el código entre acentos graves pierde los acentos, no el texto', async () => {
   // Claude los usa al nombrar una función de R, y es lo natural al explicar un
   // análisis. Salían impresos.

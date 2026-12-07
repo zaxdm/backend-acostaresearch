@@ -405,6 +405,7 @@ const ETAPAS = {
       programa: { titulo: 'Programa o carrera', pista: 'Como sale en el sílabo.' },
       curso: { titulo: 'Curso', pista: 'Curso, unidad didáctica, módulo o experiencia curricular, como en el sílabo.' },
       ciclo: { titulo: 'Ciclo', pista: '«III», «V», «2026-I».' },
+      periodo: { titulo: 'Periodo académico', pista: 'Con su año, como en el sílabo: «2027-I», «ciclo de verano 2027-0».' },
       creditos: { titulo: 'Créditos', pista: 'Los del sílabo.' },
       horas: { titulo: 'Horas', pista: 'Semanales de teoría y de práctica, y las asíncronas si las declara.' },
       semanas: { titulo: 'Semanas del periodo', pista: '16, 18…' },

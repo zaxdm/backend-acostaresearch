@@ -809,6 +809,23 @@ async function guardarCapituloEnSuTurno({ userId, productCode, ...entrada }) {
  * del servidor y no lo es.
  */
 /** Lo que va en la portada de un informe, sacado del proyecto y de su ficha. */
+/**
+ * El año del periodo del curso, para la portada de las sesiones.
+ *
+ * Salía el de hoy: un ciclo 2027-0 planificado en diciembre llevaba «2026» en la
+ * portada (prueba de Sesiones del 7-dic-2026). Se toma de la ficha de la Fase 0:
+ * el periodo («ciclo de verano 2027-0») y, si no está, el ciclo («2026-I»).
+ * Sin un año escrito ahí, nulo, y la portada pone el de hoy, como antes.
+ */
+function anioDelPeriodo(etapas = []) {
+  const ficha = etapas.find((e) => e.skillCode === 'sesiones-fase0-silabo')?.datos ?? {};
+  for (const valor of [ficha.periodo, ficha.ciclo]) {
+    const anio = String(valor ?? '').match(/\b(?:19|20)\d{2}\b/);
+    if (anio) return Number(anio[0]);
+  }
+  return null;
+}
+
 function datosDePortadaInforme(proyecto, nombre) {
   const ficha = proyecto.fichaInforme ?? {};
   const tipo = NOMBRE_DE_TIPO[ficha.tipo];
@@ -976,7 +993,8 @@ async function armarWord(userId, productCode) {
     ...(perfil.modalidad === 'libro' ? { asesor: null } : {}),
     ...(perfil.modalidad === 'tsp' ? { modalidad: 'Trabajo de Suficiencia Profesional' } : {}),
     // Las sesiones: «Docente:» en la portada, sin asesor, y una sesión por página.
-    ...(perfil.tipo === 'docente' ? { rotuloAutor: 'Docente: ', asesor: null, seccionPorPagina: true } : {}),
+    ...(perfil.tipo === 'docente' ? { rotuloAutor: 'Docente: ', asesor: null, seccionPorPagina: true,
+      anioPortada: anioDelPeriodo(proyecto.stages) } : {}),
     // Un artículo (empírico o revisión) sale como manuscrito de revista: título,
     // sin portada de tesis ni índice. El empírico salía con «Tesis» y «Autor:»
     // (E2E del 7-nov-2026).
@@ -2714,5 +2732,6 @@ module.exports = {
   faseParaRetomar,
   deUsuario,
   esApoyo,
+  anioDelPeriodo,
   CAPITULOS_DE_RESULTADOS,
 };

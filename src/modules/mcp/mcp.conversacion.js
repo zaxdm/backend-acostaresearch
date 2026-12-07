@@ -42,6 +42,10 @@ const REGLAS_DE_CONVERSACION = [
     'conversación muy larga se compacta y pierde detalle.',
   '6. Cuando le ENSEÑES un borrador, muestra las citas como (Autor, año): las claves [AR…] van solo en ' +
     'el texto que guardas con "guardar_capitulo", no en lo que él lee.',
+  '7. Pregunta con palabras de todos los días: una sola idea por pregunta, primero lo que tiene que ' +
+    'decidir y después el porqué en una línea. Sin palabras del método ni de la herramienta («enunciado», ' +
+    '«matriz de consistencia», «reescribible», «tanda», «¶12») y sin el porcentaje de cada párrafo: si ' +
+    'hace falta un número, el del reporte entero.',
 ].join('\n');
 
 /**

@@ -264,6 +264,10 @@
             "maxLength": 80
           },
           "description": "Párrafos que decidiste no tocar (citas textuales, objetivos sin permiso del asesor), tal como salen entre corchetes: \"marco-teorico ¶3\" o \"¶12\"."
+        },
+        "otroDocumento": {
+          "type": "boolean",
+          "description": "true solo cuando el tesista ya te contestó que se trabaje su Word subido aunque no sea de su tesis. Pásalo en todas las llamadas siguientes."
         }
       },
       "required": [

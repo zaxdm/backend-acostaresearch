@@ -174,8 +174,14 @@ const REGLAS_DE_SIMILITUD = [
   '1. Clasifica cada párrafo antes de tocarlo: INTOCABLE (cita textual entre comillas, definición normada, ' +
     'nombre de variable, de instrumento o de institución, y las aperturas que hacen de rótulo y busca el ' +
     'asesor: «La justificación teórica…», «En el ámbito internacional…»), ESTRUCTURAL (enunciados del problema, objetivos e hipótesis: se ' +
-    'varían solo con permiso de su asesor; pregúntaselo una vez) o REESCRIBIBLE. Lo que no se toca pásalo en ' +
+    'varían solo con permiso de su asesor) o REESCRIBIBLE. Lo que no se toca pásalo en ' +
     '"saltar" para que no vuelva a salir.',
+  '1b. El permiso para lo ESTRUCTURAL se pide UNA vez, al final, cuando ya no quede otra cosa, y con ' +
+    'estas palabras (cambia solo el número): «Turnitin todavía marca 4 frases de tus preguntas y objetivos ' +
+    'de investigación. Puedo cambiar cómo están escritas sin cambiar lo que dicen, pero tu asesor podría ' +
+    'notar la diferencia. ¿Las cambio?». Opciones: «Sí, cámbialas sin cambiar lo que dicen» · «No, déjalas ' +
+    'igual» · «Primero le pregunto a mi asesor». Sin el % de cada párrafo ni «enunciado», «matriz» o ' +
+    '«reescribible».',
   '2. Nunca parafrasees una cita textual para que deje de coincidir. Si un tramo parece copiado sin comillas, ' +
     'pregúntale si es textual: si lo es, va entre comillas y con página, aunque la coincidencia suba.',
   '3. En lo reescribible cambia la ESTRUCTURA, no palabras sueltas: el orden de la oración, el sujeto, dónde ' +
@@ -1486,12 +1492,18 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
               'Párrafos que decidiste no tocar (citas textuales, objetivos sin permiso del asesor), tal ' +
               'como salen entre corchetes: "marco-teorico ¶3" o "¶12".',
           },
+          otroDocumento: {
+            type: 'boolean',
+            description:
+              'true solo cuando el tesista ya te contestó que se trabaje su Word subido aunque no sea de su ' +
+              'tesis. Pásalo en todas las llamadas siguientes.',
+          },
         },
         required: ['reporte'],
         additionalProperties: false,
       }),
     },
-    async ({ reporte: pedido, saltar, capitulo }) => {
+    async ({ reporte: pedido, saltar, capitulo, otroDocumento = false }) => {
       await licenseService.recordUsage({ licenseId: licencia.id, tool: 'ver_lo_marcado' });
       // Una skill de antes del 6-oct-2026 todavía puede pedir el de IA: se humaniza sin reporte.
       const reporte = pedido === 'ia' ? 'todo' : pedido;
@@ -1523,6 +1535,16 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
             : await documentoService.ver(userId, productCode, { soloMarcados: true, reporte });
         // Un Word de otro tema SÍ se humaniza (6-dic-2026); solo se avisa de que no va a las fases.
         const avisoOtroTema = enWord ? await avisoDeDocumentoDeOtroTema() : '';
+        // Primero la pregunta, sola: pegada a los párrafos llegaba tarde y junto a otra (7-dic-2026).
+        if (avisoOtroTema && !otroDocumento) {
+          return texto(
+            avisoOtroTema +
+              'ANTES DE TRABAJAR, pregúntale solo esto, con opciones para tocar: «El Word que subiste ' +
+              `(«${enWord.nombre}») no es de ${perfil.tuObra}. ¿Trabajo con ese Word?». Opciones: ` +
+              '«Sí, trabaja con ese Word» · «No, voy a subir otro». Si dice que sí, vuelve a llamar aquí con lo ' +
+              'mismo y "otroDocumento": true; si dice que no, llama a "subir_mi_documento".',
+          );
+        }
         if (reporte === 'rojo') {
           if (!enWord) {
             return texto(
@@ -1538,6 +1560,17 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
                 'Pregúntale si lo marcó así y, si subió otra versión, que la suba por el enlace de "subir_mi_documento".',
             );
           }
+        }
+        // Un reporte con % pero sin nada que cuadre con su Word es una mala lectura, no un Word limpio:
+        // Claude se inventaba causas y lo reescribía todo a ciegas (7-dic-2026).
+        const porcentajeDelReporte = Number(enWord?.reporteSimilitud?.porcentaje) || 0;
+        if (reporte === 'similitud' && enWord?.tipoReporte && enWord.marcados === 0 && porcentajeDelReporte >= 5) {
+          return texto(
+            `Su reporte dice ${porcentajeDelReporte} % de similitud, pero no se pudo ubicar en su Word lo que ` +
+              'marcó: el reporte no se leyó bien. NO reescribas el documento entero ni le des otras causas. Llama a ' +
+              '"subir_mi_documento" y dile en una frase que vuelva a subir el mismo PDF de Turnitin por ese enlace ' +
+              '(el que muestra su texto con los colores); cuando diga que lo subió, vuelve a llamar aquí.',
+          );
         }
         if (enWord?.tipoReporte && enWord.marcados > 0) {
           const saltados = new Set(fuera.map((x) => x.replace(/^¶/, '')));

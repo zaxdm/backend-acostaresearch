@@ -269,7 +269,7 @@ test('humanizar_mi_documento guarda lo aprobado por bloques, sin reporte de IA, 
   assert.match(descripcion('ver_lo_marcado'), /reporte de IA de Turnitin YA NO SE USA/);
   assert.match(descripcion('subir_mi_documento'), /el de IA ya no se acepta/);
   assert.match(descripcion('ver_lo_marcado'), /"todo"[\s\S]*ENTRADA POR DEFECTO/);
-  assert.deepEqual(Object.keys(esquema('ver_lo_marcado').properties), ['reporte', 'capitulo', 'saltar']);
+  assert.deepEqual(Object.keys(esquema('ver_lo_marcado').properties), ['reporte', 'capitulo', 'saltar', 'otroDocumento']);
   assert.match(d, /\[APARTE\]/);
   assert.match(d, /cifras/);
   assert.match(d, /enlace_del_word/);

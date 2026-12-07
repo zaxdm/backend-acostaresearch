@@ -16,7 +16,9 @@ const { z } = require('zod');
  * La misma lista, con sus nombres, está en la web:
  * `src/app/shared/contenido/productos-de-ayuda.ts`. Si se añade uno, en los dos.
  */
-const PRODUCTOS_DE_AYUDA = ['tesis', 'articulo', 'revision', 'tsp', 'informe', 'humanizador', 'edicion'];
+// «similitud» (7-dic-2026): los videos de bajar la similitud, en su propia pestaña junto a
+// la del Humanizador. La ve quien ve la del Humanizador: viene con los mismos productos.
+const PRODUCTOS_DE_AYUDA = ['tesis', 'articulo', 'revision', 'tsp', 'informe', 'humanizador', 'similitud', 'edicion'];
 
 /** De la base a la lista: «tesis,tsp» → ['tesis', 'tsp']. Lo que no se conoce, fuera. */
 const aLista = (texto) =>
@@ -47,17 +49,18 @@ const productosSchema = z
  * de planes: `ARTICULO…REVIEW` es el de revisión, y lo que no se reconoce es el
  * método de tesis. Todos los métodos traen el Humanizador académico, así que
  * quien compró cualquiera ve también sus videos; quien compró SOLO el
- * Humanizador no ve los de ninguna ruta.
+ * Humanizador no ve los de ninguna ruta. Bajar la similitud va siempre con el
+ * Humanizador.
  */
 function deAcceso(productCode) {
   const codigo = String(productCode ?? '').trim().toUpperCase();
-  if (codigo.startsWith('HUMANIZ')) return ['humanizador'];
+  if (codigo.startsWith('HUMANIZ')) return ['humanizador', 'similitud'];
 
   let ruta = 'tesis';
   if (codigo.startsWith('ARTICULO')) ruta = codigo.includes('REVIEW') ? 'revision' : 'articulo';
   else if (codigo.startsWith('INFORME')) ruta = 'informe';
   else if (codigo.startsWith('TSP')) ruta = 'tsp';
-  return [ruta, 'humanizador'];
+  return [ruta, 'humanizador', 'similitud'];
 }
 
 /**
@@ -69,7 +72,10 @@ function deAcceso(productCode) {
  */
 function deLoComprado({ accesos = [], palabras = false, documentos = false }) {
   const suyos = new Set(accesos.flatMap(deAcceso));
-  if (palabras) suyos.add('humanizador');
+  if (palabras) {
+    suyos.add('humanizador');
+    suyos.add('similitud');
+  }
   if (documentos) suyos.add('edicion');
   return PRODUCTOS_DE_AYUDA.filter((codigo) => suyos.has(codigo));
 }

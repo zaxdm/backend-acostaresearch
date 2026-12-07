@@ -51,20 +51,20 @@ test('al editar otra cosa, los productos no se tocan', () => {
 });
 
 test('cada acceso da su ruta y el Humanizador, que viene con todas', () => {
-  assert.deepEqual(deAcceso('METODO_DE_TESIS_HUMANIZADOR'), ['tesis', 'humanizador']);
-  assert.deepEqual(deAcceso('INFORME_ESTUDIANTIL'), ['informe', 'humanizador']);
-  assert.deepEqual(deAcceso('TSP_SUFICIENCIA'), ['tsp', 'humanizador']);
-  assert.deepEqual(deAcceso('ARTICULO_SCIENTIFICOS'), ['articulo', 'humanizador']);
-  assert.deepEqual(deAcceso('ARTICULO_REVIEW'), ['revision', 'humanizador']);
+  assert.deepEqual(deAcceso('METODO_DE_TESIS_HUMANIZADOR'), ['tesis', 'humanizador', 'similitud']);
+  assert.deepEqual(deAcceso('INFORME_ESTUDIANTIL'), ['informe', 'humanizador', 'similitud']);
+  assert.deepEqual(deAcceso('TSP_SUFICIENCIA'), ['tsp', 'humanizador', 'similitud']);
+  assert.deepEqual(deAcceso('ARTICULO_SCIENTIFICOS'), ['articulo', 'humanizador', 'similitud']);
+  assert.deepEqual(deAcceso('ARTICULO_REVIEW'), ['revision', 'humanizador', 'similitud']);
 });
 
 test('quien compró solo el Humanizador no ve los videos de ninguna ruta', () => {
-  assert.deepEqual(deAcceso('HUMANIZADOR_ACADEMICO'), ['humanizador']);
+  assert.deepEqual(deAcceso('HUMANIZADOR_ACADEMICO'), ['humanizador', 'similitud']);
 });
 
 test('lo comprado se junta sin repetir, y sin compras queda vacío', () => {
-  assert.deepEqual(deLoComprado({ accesos: ['TSP_1', 'INFORME_ESTUDIANTIL'] }), ['tsp', 'informe', 'humanizador']);
-  assert.deepEqual(deLoComprado({ palabras: true, documentos: true }), ['humanizador', 'edicion']);
+  assert.deepEqual(deLoComprado({ accesos: ['TSP_1', 'INFORME_ESTUDIANTIL'] }), ['tsp', 'informe', 'humanizador', 'similitud']);
+  assert.deepEqual(deLoComprado({ palabras: true, documentos: true }), ['humanizador', 'similitud', 'edicion']);
   assert.deepEqual(deLoComprado({}), []);
 });
 

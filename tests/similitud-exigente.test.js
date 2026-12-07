@@ -58,6 +58,29 @@ test('nombres propios, normas, fechas, cifras, comillas y citas no cuentan', () 
   assert.deepEqual(exigente.medir(original, nuevo).tramos, []);
 });
 
+test('lo que Turnitin halló no puede volver pegado a un nombre, pero el nombre solo sí', () => {
+  const original =
+    'En el caso Cuya Lavy y otros vs. Perú la Corte Interamericana de Derechos Humanos exigió una evaluación objetiva.';
+  const halladas = ['en el caso cuya lavy y otros vs perú la corte interamericana de derechos humanos exigió una evaluación'];
+  const pegado =
+    'Para los jueces ratificados, en el caso Cuya Lavy y otros vs. Perú la Corte Interamericana de Derechos Humanos ' +
+    'exigió una evaluación con criterios conocidos de antemano.';
+  const motivo = exigente.motivo(original, pegado, { halladas });
+  assert.match(motivo, /repite lo que Turnitin halló/);
+  assert.match(motivo, /Corte IDH/);
+
+  const suelto =
+    'La Corte Interamericana de Derechos Humanos pidió criterios conocidos de antemano para ratificar jueces, ' +
+    'según resolvió al decidir Cuya Lavy y otros vs. Perú.';
+  assert.deepEqual(exigente.medir(original, suelto, { halladas }).halladas, []);
+});
+
+test('lo hallado de pocas palabras de contenido no se cuenta', () => {
+  const halladas = ['de la judicatura y del poder'];
+  const nuevo = 'La independencia de la judicatura y del poder político importa.';
+  assert.deepEqual(exigente.medir('Otro texto.', nuevo, { halladas }).halladas, []);
+});
+
 test('el tope de grupos de 4 palabras es el 20 %', () => {
   assert.equal(exigente.RETENCION_MAXIMA, 20);
   assert.equal(exigente.TRAMO_MAXIMO, 6);

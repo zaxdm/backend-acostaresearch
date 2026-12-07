@@ -148,7 +148,7 @@ test('el reporte se cruza con los capítulos guardados y lo reescrito deja de sa
 
   const antes = await redaccion.loMarcadoEnCapitulos('u1', 'METODO', { tipo: 'similitud' });
   assert.equal(antes.marcados, 1);
-  assert.match(antes.lineas[0], /^\[marco-teorico ¶4\] \(100 %\) Asimismo/);
+  assert.match(antes.lineas[0], /^\[marco-teorico ¶4\] \(100 %\) \[Turnitin halló: «asimismo cabe destacar[^»]*»\] Asimismo/);
 
   const saltado = await redaccion.loMarcadoEnCapitulos('u1', 'METODO', { tipo: 'similitud', saltar: ['marco-teorico#4'] });
   assert.equal(saltado.pendientes, 0);

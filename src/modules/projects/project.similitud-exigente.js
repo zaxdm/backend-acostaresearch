@@ -23,7 +23,7 @@ const RETENCION_MAXIMA = 20;
 const CORTE = '\u0000';
 
 const MAYUSCULA = '[A-ZÁÉÍÓÚÑÜ][\\p{L}.]*';
-const UNION = '(?:\\s+(?:de|del|la|las|los|el|y|e|en|para|por|vs\\.?|contra))*';
+const UNION = '(?:\\s+(?:de|del|la|las|los|el|y|e|en|para|por|otros|otras|vs\\.?|contra))*';
 const NOMBRE_PROPIO = new RegExp(`${MAYUSCULA}(?:${UNION}\\s+${MAYUSCULA})+`, 'gu');
 const FECHA =
   /(?:\b\d{1,2}\s+de\s+)?\b(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|se(?:p|t)tiembre|octubre|noviembre|diciembre)(?:\s+(?:de|del)\s+\d{4})?/giu;
@@ -38,16 +38,24 @@ const normalizar = (palabra) =>
 
 const escapar = (texto) => texto.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** El texto con lo protegido cambiado por un corte, que ningún tramo atraviesa. */
-function sinLoProtegido(texto, intocables) {
+/**
+ * El texto con lo protegido cambiado por un corte, que ningún tramo atraviesa.
+ *
+ * `nombres: false` deja contar los nombres propios y las normas: es para lo que
+ * Turnitin ya encontró, porque ahí «Corte Interamericana de Derechos Humanos»
+ * sí suma (se puede escribir «Corte IDH» o «la Corte»).
+ */
+function sinLoProtegido(texto, intocables, { nombres = true } = {}) {
   let t = String(texto ?? '');
   t = t.replace(/\[AR[0-9A-F]{8}(?::[^\]\n]{1,40})?\]|\[FALTA FUENTE\]/gi, CORTE);
   t = t.replace(/«[^»]*»|“[^”]*”|"[^"]*"/g, CORTE);
   t = t.replace(/\([^()]*\b(1[89]|20)\d{2}[a-z]?\b[^()]*\)/g, CORTE);
   // Nombres propios de dos o más palabras con mayúscula (Corte Interamericana de Derechos Humanos,
   // caso Cuya Lavy y otros vs. Perú) y normas con su número (Ley N.º 29182, artículo 139).
-  t = t.replace(NOMBRE_PROPIO, CORTE);
-  t = t.replace(NORMA, CORTE);
+  if (nombres) {
+    t = t.replace(NOMBRE_PROPIO, CORTE);
+    t = t.replace(NORMA, CORTE);
+  }
   // Las cifras y las fechas no pueden cambiar (`comprobarReescritura`): no cuentan.
   t = t.replace(FECHA, CORTE);
   t = t.replace(/\d[\d.,:%º°]*/g, CORTE);
@@ -62,8 +70,8 @@ function sinLoProtegido(texto, intocables) {
 }
 
 /** Los trozos de palabras normalizadas que quedan entre cortes. */
-function trozos(texto, intocables) {
-  return sinLoProtegido(texto, intocables)
+function trozos(texto, intocables, opciones) {
+  return sinLoProtegido(texto, intocables, opciones)
     .split(CORTE)
     .map((t) => t.split(/\s+/).map(normalizar).filter(Boolean))
     .filter((t) => t.length > 0);
@@ -98,10 +106,74 @@ function tramosIguales(original, nuevo) {
 }
 
 /**
- * `{ tramos, retencion }`: los tramos de 6 o más palabras que siguen iguales y
- * el % de grupos de 4 palabras del original que sigue en el nuevo.
+ * Palabras seguidas de lo que halló Turnitin que no pueden volver a salir, y
+ * cuántas de ellas tienen que ser de contenido. Con 4 y sin ese mínimo, «de la
+ * judicatura y» o «presidente de la república» rechazaban 25 de 26 párrafos.
  */
-function medir(original, nuevo, { intocables = [] } = {}) {
+const HALLADO_MAXIMO = 5;
+const CONTENIDO_MINIMO = 3;
+
+const VACIAS = new Set(
+  ('a al ante con contra de del desde e el en entre hacia la las lo los o para por que se según sin sobre su sus ' +
+    'u un una unos unas y ya como más es son fue ha han este esta estos estas ese esa')
+    .split(' '),
+);
+const deContenido = (tramo) => tramo.split(' ').filter((p) => !VACIAS.has(p)).length;
+
+/**
+ * Lo que Turnitin halló en el original y vuelve a estar en el nuevo, con
+ * `HALLADO_MAXIMO` palabras seguidas o más. `halladas` son los tramos marcados
+ * del reporte (palabras normalizadas), como los da `cruzar`.
+ */
+function halladasQueSiguen(halladas, nuevo, intocables) {
+  const despues = trozos(nuevo, intocables, { nombres: false });
+  const delNuevo = new Set(grupos(despues, HALLADO_MAXIMO));
+  // Un nombre o una norma solos se pueden escribir enteros; lo que suma es lo que va pegado a ellos.
+  const nombres = [...String(nuevo).matchAll(NOMBRE_PROPIO), ...String(nuevo).matchAll(NORMA)].map((m) =>
+    m[0].split(/\s+/).map(normalizar).filter(Boolean).join(' '),
+  );
+  // Las siglas (JNJ, TC) y «caso» delante de un caso también son parte del nombre.
+  const siglas = new Set([...String(nuevo).matchAll(/\b[A-ZÁÉÍÓÚÑ]{2,}\b/gu)].map((m) => normalizar(m[0])));
+  const sobra = (p) => VACIAS.has(p) || siglas.has(p) || p === 'caso' || p === 'casos';
+  const soloUnNombre = (tramo) => {
+    const palabras = tramo.split(' ');
+    while (palabras.length > 0 && sobra(palabras[0])) palabras.shift();
+    while (palabras.length > 0 && sobra(palabras.at(-1))) palabras.pop();
+    const nucleo = palabras.join(' ');
+    return nombres.some((n) => n.includes(nucleo));
+  };
+  const siguen = [];
+  for (const tramo of halladas ?? []) {
+    // Las cifras cortan el tramo, igual que en el texto nuevo.
+    const partes = String(tramo)
+      .split(/\s*\b\d+\b\s*/)
+      .map((p) => p.split(' ').filter(Boolean));
+    for (const palabras of partes) {
+      let i = 0;
+      while (i + HALLADO_MAXIMO <= palabras.length) {
+        if (!delNuevo.has(palabras.slice(i, i + HALLADO_MAXIMO).join(' '))) {
+          i += 1;
+          continue;
+        }
+        let fin = i + HALLADO_MAXIMO;
+        while (fin < palabras.length && delNuevo.has(palabras.slice(fin - HALLADO_MAXIMO + 1, fin + 1).join(' '))) {
+          fin += 1;
+        }
+        const igual = palabras.slice(i, fin).join(' ');
+        if (deContenido(igual) >= CONTENIDO_MINIMO && !soloUnNombre(igual)) siguen.push(igual);
+        i = fin;
+      }
+    }
+  }
+  return siguen;
+}
+
+/**
+ * `{ tramos, retencion, halladas }`: los tramos de 6 o más palabras que siguen
+ * iguales al original, el % de grupos de 4 palabras del original que sigue en
+ * el nuevo, y lo que Turnitin halló que vuelve a salir.
+ */
+function medir(original, nuevo, { intocables = [], halladas = [] } = {}) {
   const antes = trozos(original, intocables);
   const despues = trozos(nuevo, intocables);
   const cuatroAntes = grupos(antes, 4);
@@ -110,7 +182,11 @@ function medir(original, nuevo, { intocables = [] } = {}) {
     cuatroAntes.length === 0
       ? 0
       : Math.round((100 * cuatroAntes.filter((g) => cuatroDespues.has(g)).length) / cuatroAntes.length);
-  return { tramos: tramosIguales(antes, despues), retencion };
+  return {
+    tramos: tramosIguales(antes, despues),
+    retencion,
+    halladas: halladasQueSiguen(halladas, nuevo, intocables),
+  };
 }
 
 /** «uno dos … doce…»: un tramo largo se enseña por su principio. */
@@ -121,9 +197,16 @@ function corto(tramo) {
 
 /** El motivo para rechazarlo, o null si quedó lo bastante lejos. */
 function motivo(original, nuevo, opciones) {
-  const { tramos, retencion } = medir(original, nuevo, opciones);
-  if (tramos.length === 0 && retencion <= RETENCION_MAXIMA) return null;
+  const { tramos, retencion, halladas } = medir(original, nuevo, opciones);
+  if (tramos.length === 0 && retencion <= RETENCION_MAXIMA && halladas.length === 0) return null;
   const partes = [];
+  if (halladas.length > 0) {
+    partes.push(
+      `repite lo que Turnitin halló en la fuente (${HALLADO_MAXIMO} o más palabras seguidas, también en nombres y ` +
+        `normas): ${halladas.slice(0, 5).map(corto).join(', ')}. Abrevia o reordena los nombres («la Corte IDH», ` +
+        '«el Tribunal», «el art. 146.2 de la Constitución»)',
+    );
+  }
   if (tramos.length > 0) {
     partes.push(
       `deja ${tramos.length === 1 ? 'un tramo' : `${tramos.length} tramos`} de ${TRAMO_MAXIMO} o más palabras ` +
@@ -140,4 +223,4 @@ function motivo(original, nuevo, opciones) {
   );
 }
 
-module.exports = { TRAMO_MAXIMO, RETENCION_MAXIMA, medir, motivo };
+module.exports = { TRAMO_MAXIMO, RETENCION_MAXIMA, HALLADO_MAXIMO, medir, motivo };

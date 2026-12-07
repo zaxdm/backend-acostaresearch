@@ -409,25 +409,65 @@ function cruzar(reporte, parrafos) {
   }
 
   const cuentas = new Map();
+  let anterior = null;
   for (const w of doc) {
-    const c = cuentas.get(w.id) ?? { total: 0, encontradas: 0, marcadas: 0 };
+    const c = cuentas.get(w.id) ?? { total: 0, encontradas: 0, marcadas: 0, tramos: [] };
     c.total += 1;
     if (w.encontrada) c.encontradas += 1;
-    if (w.marcada) c.marcadas += 1;
+    if (w.marcada) {
+      c.marcadas += 1;
+      // Las palabras marcadas seguidas: lo que Turnitin encontró en la fuente.
+      if (anterior?.marcada && anterior.id === w.id) c.tramos[c.tramos.length - 1].push(w.palabra);
+      else c.tramos.push([w.palabra]);
+    }
+    anterior = w;
     cuentas.set(w.id, c);
   }
 
   const resultado = new Map();
   for (const [id, c] of cuentas) {
     const porcentaje = c.encontradas >= Math.max(3, c.total * 0.3) ? Math.round((100 * c.marcadas) / c.encontradas) : null;
-    resultado.set(id, { porcentaje, marcado: porcentaje !== null && porcentaje >= UMBRAL_MARCADO });
+    const tramos = c.tramos.map((t) => t.join(' '));
+    resultado.set(id, {
+      porcentaje,
+      marcado: porcentaje !== null && porcentaje >= UMBRAL_MARCADO,
+      tramos,
+      tramoMayor: Math.max(0, ...c.tramos.map((t) => t.length)),
+    });
   }
   return resultado;
+}
+
+/** Palabras seguidas marcadas a partir de las cuales un párrafo cuenta al bajar la similitud. */
+const TRAMO_SIMILITUD = 4;
+
+/**
+ * Al bajar la similitud cuenta también el párrafo con poco % pero con un tramo
+ * copiado: con la meta del 5 %, los de 15 % que quedaban fuera sumaban (7-dic-2026).
+ */
+const marcadoEnSimilitud = (cruce) =>
+  Boolean(cruce && (cruce.marcado || (cruce.porcentaje !== null && cruce.tramoMayor >= TRAMO_SIMILITUD)));
+
+/** Los tramos de `TRAMO_SIMILITUD` palabras o más, los más largos primero. */
+const tramosLargos = (cruce, tope = 6) =>
+  (cruce?.tramos ?? [])
+    .filter((t) => t.split(' ').length >= TRAMO_SIMILITUD)
+    .sort((a, b) => b.split(' ').length - a.split(' ').length)
+    .slice(0, tope);
+
+/** « [Turnitin halló: «a b c d» · «e f g h»]»: lo que no puede volver a salir tal cual. */
+function lineaDeTramos(cruce) {
+  const tramos = tramosLargos(cruce);
+  return tramos.length > 0 ? ` [Turnitin halló: ${tramos.map((t) => `«${t}»`).join(' · ')}]` : '';
 }
 
 module.exports = {
   ReporteNoValido,
   UMBRAL_MARCADO,
+  TRAMO_SIMILITUD,
+  marcadoEnSimilitud,
+  tramosLargos,
+  lineaDeTramos,
   esPdf,
   esColorDeIa,
   esColorDeCoincidencia,

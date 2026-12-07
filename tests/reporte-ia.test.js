@@ -69,9 +69,24 @@ test('cruza el reporte con el Word aunque el PDF traiga cabeceras de por medio',
     ia: '0'.repeat(p1.length + ruido.length) + '1'.repeat(p2.length),
   };
   const cruce = r.cruzar(reporte, parrafos);
-  assert.deepEqual(cruce.get(1), { porcentaje: 0, marcado: false });
-  assert.deepEqual(cruce.get(2), { porcentaje: 100, marcado: true });
-  assert.deepEqual(cruce.get(3), { porcentaje: null, marcado: false });
+  const basico = (c) => ({ porcentaje: c.porcentaje, marcado: c.marcado });
+  assert.deepEqual(basico(cruce.get(1)), { porcentaje: 0, marcado: false });
+  assert.deepEqual(basico(cruce.get(2)), { porcentaje: 100, marcado: true });
+  assert.deepEqual(basico(cruce.get(3)), { porcentaje: null, marcado: false });
+  assert.deepEqual(cruce.get(2).tramos, [p2.join(' ')]);
+  assert.equal(cruce.get(2).tramoMayor, p2.length);
+});
+
+test('al bajar la similitud cuenta el párrafo con poco % pero con un tramo copiado', () => {
+  const texto =
+    'Este párrafo largo lo escribió el equipo con sus palabras y solo copió la independencia de la judicatura frente al poder.';
+  const palabras = texto.split(/\s+/).map(r.normalizar);
+  const desde = palabras.indexOf('independencia');
+  const ia = palabras.map((_, i) => (i >= desde && i < desde + 4 ? '1' : '0')).join('');
+  const cruce = r.cruzar({ palabras: palabras.join(' '), ia }, [{ id: 1, texto }]).get(1);
+  assert.equal(cruce.marcado, false);
+  assert.equal(r.marcadoEnSimilitud(cruce), true);
+  assert.equal(r.lineaDeTramos(cruce), ' [Turnitin halló: «independencia de la judicatura»]');
 });
 
 test('un PDF que no se puede abrir se rechaza con un motivo que se entiende', async () => {

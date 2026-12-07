@@ -226,7 +226,7 @@
                   "minLength": 3,
                   "maxLength": 400
                 },
-                "description": "Solo al bajar la similitud: los tramos de este párrafo que tienen que quedar tal cual (el título de una tesis citada, el nombre de una ley, de un programa o de una institución en minúsculas). Copiados igual que en el texto. Los nombres con mayúscula, las cifras, las fechas y lo que va entre comillas ya no cuentan."
+                "description": "Solo al bajar la similitud: los tramos de este párrafo que de verdad tienen que quedar tal cual (el título de una tesis que la guía exige citar entero). Copiados igual que en el texto. Las cifras, las fechas y lo que va entre comillas ya no cuentan. Un nombre de institución o de norma NO va aquí: se abrevia o se reordena."
               }
             },
             "required": [
@@ -907,7 +907,7 @@
                   "minLength": 3,
                   "maxLength": 400
                 },
-                "description": "Solo al bajar la similitud: los tramos de este párrafo que tienen que quedar tal cual (el título de una tesis citada, el nombre de una ley, de un programa o de una institución en minúsculas). Copiados igual que en el texto. Los nombres con mayúscula, las cifras, las fechas y lo que va entre comillas ya no cuentan."
+                "description": "Solo al bajar la similitud: los tramos de este párrafo que de verdad tienen que quedar tal cual (el título de una tesis que la guía exige citar entero). Copiados igual que en el texto. Las cifras, las fechas y lo que va entre comillas ya no cuentan. Un nombre de institución o de norma NO va aquí: se abrevia o se reordena."
               }
             },
             "required": [

@@ -235,8 +235,11 @@ async function reescribirEnSuTurno({ userId, productCode, capitulo, parrafos, co
       rechazar(motivo);
       continue;
     }
-    if (cruceSimilitud?.get(bloque.n)?.marcado) {
-      const lejos = exigente.motivo(quitarMarcas(bloque.texto), quitarMarcas(limpio), { intocables });
+    if (reporteTurnitin.marcadoEnSimilitud(cruceSimilitud?.get(bloque.n))) {
+      const lejos = exigente.motivo(quitarMarcas(bloque.texto), quitarMarcas(limpio), {
+        intocables,
+        halladas: cruceSimilitud.get(bloque.n).tramos,
+      });
       if (lejos) {
         rechazar(lejos);
         continue;
@@ -304,14 +307,18 @@ async function loMarcadoEnCapitulos(userId, productCode, { tipo = 'ia', saltar =
   );
   const cruce = reporteTurnitin.cruzar(reporte, parrafos);
   const fuera = new Set(saltar.map(String));
-  const marcados = parrafos.filter((p) => cruce.get(p.id)?.marcado);
+  const esSimilitud = tipo === 'similitud';
+  const marcados = parrafos.filter((p) =>
+    esSimilitud ? reporteTurnitin.marcadoEnSimilitud(cruce.get(p.id)) : cruce.get(p.id)?.marcado,
+  );
   const pendientes = marcados.filter((p) => !fuera.has(p.id));
 
   const lineas = [];
   let largo = 0;
   for (const p of pendientes) {
     if (largo >= POR_TANDA) break;
-    const linea = `[${p.code} ¶${p.n}] (${cruce.get(p.id).porcentaje} %) ${p.texto}`;
+    const tramos = esSimilitud ? reporteTurnitin.lineaDeTramos(cruce.get(p.id)) : '';
+    const linea = `[${p.code} ¶${p.n}] (${cruce.get(p.id).porcentaje} %)${tramos} ${p.texto}`;
     lineas.push(linea);
     largo += linea.length;
   }

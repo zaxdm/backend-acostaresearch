@@ -469,7 +469,9 @@ async function ver(userId, productCode, { desde = 1, soloMarcados = false, repor
  */
 function verMarcados(parrafos, reporte, { citados, reescritos, bloqueados, desde }) {
   const cruce = reporteIa.cruzar(reporte, parrafos);
-  const marcados = parrafos.filter((p) => cruce.get(p.id)?.marcado && humanizable(p, bloqueados));
+  const esSimilitud = reporte.tipo === 'similitud';
+  const cuenta = (c) => (esSimilitud ? reporteIa.marcadoEnSimilitud(c) : c?.marcado);
+  const marcados = parrafos.filter((p) => cuenta(cruce.get(p.id)) && humanizable(p, bloqueados));
   const pendientes = marcados.filter((p) => !reescritos[p.id] && p.id >= desde);
 
   const lineas = [];
@@ -481,7 +483,7 @@ function verMarcados(parrafos, reporte, { citados, reescritos, bloqueados, desde
       break;
     }
     const cita = citados[parrafo.id] ? ' [citado]' : '';
-    const linea = `¶${parrafo.id} (${cruce.get(parrafo.id).porcentaje} % ${reporte.tipo === 'similitud' ? 'coincide' : 'IA'})${cita} ${citados[parrafo.id] ?? parrafo.texto}`;
+    const linea = `¶${parrafo.id} (${cruce.get(parrafo.id).porcentaje} % ${esSimilitud ? 'coincide' : 'IA'})${cita}${esSimilitud ? reporteIa.lineaDeTramos(cruce.get(parrafo.id)) : ''} ${citados[parrafo.id] ?? parrafo.texto}`;
     lineas.push(linea);
     largo += linea.length;
   }
@@ -760,8 +762,8 @@ async function humanizarEnSuTurno(userId, productCode, cambios, deshacer) {
       rechazar(motivo);
       continue;
     }
-    if (cruceSimilitud?.get(id)?.marcado) {
-      const lejos = exigente.motivo(parrafo.texto, limpio, { intocables });
+    if (reporteIa.marcadoEnSimilitud(cruceSimilitud?.get(id))) {
+      const lejos = exigente.motivo(parrafo.texto, limpio, { intocables, halladas: cruceSimilitud.get(id).tramos });
       if (lejos) {
         rechazar(lejos);
         continue;

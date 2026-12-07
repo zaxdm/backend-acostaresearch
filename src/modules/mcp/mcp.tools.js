@@ -170,9 +170,9 @@ const CAMPO_INTOCABLES = {
   maxItems: 12,
   items: { type: 'string', minLength: 3, maxLength: 400 },
   description:
-    'Solo al bajar la similitud: los tramos de este párrafo que tienen que quedar tal cual (el título de una ' +
-    'tesis citada, el nombre de una ley, de un programa o de una institución en minúsculas). Copiados igual ' +
-    'que en el texto. Los nombres con mayúscula, las cifras, las fechas y lo que va entre comillas ya no cuentan.',
+    'Solo al bajar la similitud: los tramos de este párrafo que de verdad tienen que quedar tal cual (el título ' +
+    'de una tesis que la guía exige citar entero). Copiados igual que en el texto. Las cifras, las fechas y lo ' +
+    'que va entre comillas ya no cuentan. Un nombre de institución o de norma NO va aquí: se abrevia o se reordena.',
 };
 
 const REGLAS_DE_SIMILITUD = [
@@ -202,12 +202,19 @@ const REGLAS_DE_SIMILITUD = [
     'va la cita, dónde se corta. Los términos técnicos se quedan como están. UNA SOLA PASADA A FONDO: lo ' +
     'que guardes no vuelve a salir hasta otro reporte, así que deja cada párrafo terminado la primera vez, ' +
     'empezando por los de más %; con 60 % o más, reescríbelo entero.',
-  '3a. EL SERVIDOR LO MIDE: rechaza el párrafo marcado que deje 6 o más palabras seguidas iguales al original ' +
-    'o que conserve más del 20 % de sus grupos de 4 palabras. No cuentan los nombres con mayúscula, las cifras, ' +
-    'las fechas, lo que va entre comillas, las citas (Autor, año) ni lo que pases en "intocables" de ese párrafo ' +
-    '(el título de una tesis citada, el nombre de una ley en minúsculas). Si lo rechaza, rehazlo desde cero con ' +
-    'otra estructura; no cambies dos palabras y lo vuelvas a mandar.',
-  '3b. Para tramos cortos: reordena enumeraciones cuyo orden no importa, usa el sinónimo que el propio ' +
+  '3a. [Turnitin halló: «…»] al principio de cada párrafo son las frases que Turnitin encontró en sus fuentes: ' +
+    'NINGUNA puede volver a salir con 4 palabras seguidas, tampoco los nombres de instituciones, casos o normas. ' +
+    'Abrevia o reordena: «la Corte IDH» o «la Corte» en vez de «la Corte Interamericana de Derechos Humanos», ' +
+    '«el art. 146.2 de la Constitución» en vez de «el numeral 2 del artículo 146 de la Constitución Política del ' +
+    'Perú», «la USAT» o «una universidad de Chiclayo» en vez del nombre entero, y el objetivo o la conclusión de un ' +
+    'antecedente contados con tus palabras, nunca con las de su autor. Escríbelos así DESDE LA PRIMERA VEZ.',
+  '3b. EL SERVIDOR LO MIDE y rechaza el párrafo marcado que repita lo hallado por Turnitin (4 o más palabras ' +
+    'seguidas), que deje 6 o más palabras seguidas iguales al original o que conserve más del 20 % de sus grupos ' +
+    'de 4 palabras. No cuentan las cifras, las fechas, lo que va entre comillas, las citas (Autor, año) ni lo que ' +
+    'pases en "intocables" de ese párrafo: solo lo que de verdad no puede cambiar, como el título de una tesis ' +
+    'que la guía exige citar entero. UN TRAMO INTOCABLE NO SALVA EL PÁRRAFO: reescribe todo lo demás a su ' +
+    'alrededor. Si lo rechaza, rehazlo desde cero con otra estructura; no cambies dos palabras y lo vuelvas a mandar.',
+  '3c. Para tramos cortos: reordena enumeraciones cuyo orden no importa, usa el sinónimo que el propio ' +
     'documento ya usa (nunca en título, objetivos, hipótesis, variables ni definiciones) y pasa «sustantivo ' +
     'de…» a verbo. No cambies un enunciado por otra fórmula común del campo («se relaciona de forma ' +
     'positiva y significativa con…»): nombra la variable completa una vez por párrafo y luego «esa ' +

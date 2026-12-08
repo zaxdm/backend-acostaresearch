@@ -113,4 +113,53 @@ async function identificar(fuentes) {
   return Promise.all(fuentes.map((f) => conTurno(() => identificarUna(f))));
 }
 
-module.exports = { identificar, coincide, similitud, UMBRAL, CONCURRENCIA };
+/** Cuánto espera el conector a los repositorios antes de guardar lo que trajo Claude. */
+const TOPE_DEL_CONECTOR_MS = 20_000;
+
+/**
+ * Las fuentes sin DOI que guarda el conector, con la ficha oficial si la hay.
+ *
+ * Claude copia los datos de la página o del archivo, y en una tesis de
+ * repositorio eso suele dejar el autor a medias o sin grado. Se busca con las
+ * mismas reglas que la carátula de la web (`coincide`): solo se toma la del
+ * repositorio si el título es el mismo y el autor y el año no se contradicen.
+ * Si los repositorios tardan o no la conocen, se guarda lo que llegó: un corte
+ * de ALICIA no puede dejar al tesista sin su fuente.
+ */
+async function completarSinDoi(fuentes, { tope = TOPE_DEL_CONECTOR_MS } = {}) {
+  let reloj;
+  const espera = new Promise((resolve) => {
+    reloj = setTimeout(() => resolve(null), tope);
+  });
+  let oficiales;
+  try {
+    oficiales = await Promise.race([
+      identificar(fuentes.map((f) => ({ titulo: f.titulo, autores: f.autores, anio: f.anio, tipo: f.tipo }))),
+      espera,
+    ]);
+  } catch {
+    oficiales = null;
+  } finally {
+    clearTimeout(reloj);
+  }
+
+  const completadas = [];
+  const fichas = fuentes.map((f, i) => {
+    const oficial = oficiales?.[i];
+    if (!oficial) return f;
+    completadas.push({ titulo: oficial.titulo, origen: oficial.origen });
+    return {
+      ...f,
+      titulo: oficial.titulo,
+      autores: oficial.autores || f.autores,
+      anio: oficial.anio ?? f.anio,
+      fuente: oficial.fuente || f.fuente,
+      tipo: oficial.tipo || f.tipo,
+      grado: oficial.grado || f.grado,
+      url: f.url || oficial.url || undefined,
+    };
+  });
+  return { fichas, completadas };
+}
+
+module.exports = { identificar, completarSinDoi, coincide, similitud, UMBRAL, CONCURRENCIA };

@@ -339,6 +339,9 @@ async function buscar({ tema, idioma = null, pais = null, desdeAnio = null, cuan
     idioma: w.language ?? null,
     /** Si hay PDF libre. El tesista puede leerlo entero, no solo el resumen. */
     pdfLibre: w.best_oa_location?.pdf_url ?? null,
+    /** La página del repositorio: con ella se guarda la que no tiene DOI. */
+    enlace: w.primary_location?.landing_page_url ?? null,
+    tipo: w.type ?? null,
     resumen: resumenDelIndice(w.abstract_inverted_index),
   }));
 

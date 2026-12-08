@@ -11,6 +11,7 @@ const { analizarIntencion, RESPUESTA_RECHAZO } = require('../licensing/license.g
 const prisma = require('../../lib/prisma');
 const referenceService = require('../references/reference.service');
 const propiasService = require('../references/propias.service');
+const { completarSinDoi } = require('../references/identificar.service');
 const projectService = require('../projects/project.service');
 const projectRepository = require('../projects/project.repository');
 const temaAtado = require('../licensing/license.tema');
@@ -134,10 +135,13 @@ const SIN_ARGUMENTOS = fromJsonSchema({ type: 'object', properties: {}, addition
  */
 const SIN_BUSCAR_EN_LA_WEB =
   'NO BUSQUES FUENTES EN LA WEB ni en el buscador del chat: lo que sale de ahí no tiene clave y no ' +
-  'se puede citar en su documento. Busca solo con las herramientas de este conector. Un libro o ' +
-  'un material sin DOI (un manual, una guía como la de ITIL, el PPT de su clase) lo añade el ' +
-  'tesista en la web, en el recuadro «Subir tus fuentes» → «+ Añadir una fuente sin DOI a ' +
-  'mano»; después sale aquí con su clave. NUNCA le ofrezcas una fuente que no puedas citar. ';
+  'se puede citar en su documento. Busca solo con las herramientas de este conector. LO QUE NO ' +
+  'TIENE DOI LO GUARDAS TÚ con "anadir_a_mis_fuentes", nunca lo mandes a escribir la ficha en la ' +
+  'web: un libro, en "isbns"; una tesis de repositorio, un informe o una norma que salió en una ' +
+  'búsqueda o que abriste, en "sinDoi" con su dirección; un material que solo tiene él (el ' +
+  'manual o el PPT de su curso, un PDF suyo), pídele que lo ADJUNTE EN EL CHAT, copia los datos ' +
+  'del propio archivo y guárdalo en "sinDoi". Después sale con su clave. NUNCA le ofrezcas una ' +
+  'fuente que no puedas citar. ';
 
 /**
  * El Word subido sale siempre con su propio formato; la plantilla solo la lleva
@@ -328,7 +332,7 @@ const fechaCorta = (iso) =>
     ? new Date(iso).toLocaleDateString('es-PE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Lima' })
     : 'fecha desconocida';
 
-const { ESQUEMA_FUENTES, ESQUEMA_ANADIR, ESQUEMA_ANADIR_REVISION, ESQUEMA_MIS_FUENTES, ESQUEMA_BOLA, ESQUEMA_LITERATURA, ESQUEMA_SCOPUS, ESQUEMA_GUARDAR_SCOPUS, ESQUEMA_CORPUS, ESQUEMA_REVISTA, GUARDAR_AVANCE, ESQUEMA_GUARDAR_AVANCE, ESQUEMA_GUARDAR_AVANCE_TSP, ESQUEMA_GUARDAR_AVANCE_LIBRO, ESQUEMA_GUARDAR_AVANCE_INFORME, GUARDAR_CAPITULO, ESQUEMA_GUARDAR_CAPITULO, ESQUEMA_GUARDAR_CAPITULO_INFORME, ESQUEMA_GUARDAR_ANALISIS, ESQUEMA_VER_ANALISIS, ESQUEMA_TRABAJAR_EN_R, ESQUEMA_VER_CAPITULO, ESQUEMA_REVISAR_EVIDENCIA, ESQUEMA_VERIFICAR_CITAS, ESQUEMA_REDACTAR, ESQUEMA_GUARDAR_AVANCE_DOCENTE, ESQUEMA_GUARDAR_CAPITULO_DOCENTE, ESQUEMA_VER_CAPITULO_DOCENTE } = require('./mcp.esquemas');
+const { ESQUEMA_FUENTES, ESQUEMA_ANADIR_REVISION, ESQUEMA_MIS_FUENTES, ESQUEMA_BOLA, ESQUEMA_LITERATURA, ESQUEMA_SCOPUS, ESQUEMA_GUARDAR_SCOPUS, ESQUEMA_CORPUS, ESQUEMA_REVISTA, GUARDAR_AVANCE, ESQUEMA_GUARDAR_AVANCE, ESQUEMA_GUARDAR_AVANCE_TSP, ESQUEMA_GUARDAR_AVANCE_LIBRO, ESQUEMA_GUARDAR_AVANCE_INFORME, GUARDAR_CAPITULO, ESQUEMA_GUARDAR_CAPITULO, ESQUEMA_GUARDAR_CAPITULO_INFORME, ESQUEMA_GUARDAR_ANALISIS, ESQUEMA_VER_ANALISIS, ESQUEMA_TRABAJAR_EN_R, ESQUEMA_VER_CAPITULO, ESQUEMA_REVISAR_EVIDENCIA, ESQUEMA_VERIFICAR_CITAS, ESQUEMA_REDACTAR, ESQUEMA_GUARDAR_AVANCE_DOCENTE, ESQUEMA_GUARDAR_CAPITULO_DOCENTE, ESQUEMA_VER_CAPITULO_DOCENTE } = require('./mcp.esquemas');
 
 const NOMBRE_SERVIDOR = 'acosta-research-tesis';
 const VERSION_SERVIDOR = '1.0.0';
@@ -482,15 +486,12 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
   // Solo el artículo empírico verifica citas (ver `verificaCitas`).
   const conVerificacion = verificaCitas(licencia.productCode);
 
-  // En el artículo y la revisión, un informe o una página sin DOI que Claude
-  // abrió en la sesión entra por "anadir_a_mis_fuentes" (sinDoi): mandarlo a la
-  // web dejaba [FALTA FUENTE] en la Introducción (E2E del 7-nov-2026).
-  const sinBuscarEnLaWeb =
-    SIN_BUSCAR_EN_LA_WEB +
-    (perfil.tipo === 'articulo'
-      ? 'Si la fuente sin DOI ESTÁ EN LÍNEA y la abriste en esta sesión (un informe, una encuesta ' +
-        'oficial), no lo mandes a la web: guárdala tú con "anadir_a_mis_fuentes" en "sinDoi". '
-      : '');
+  // Un informe o una página sin DOI entra por "anadir_a_mis_fuentes" (sinDoi):
+  // mandarlo a la web dejaba [FALTA FUENTE] en la Introducción del artículo
+  // (E2E del 7-nov-2026), y en la tesis Claude las escribía a mano: ocho
+  // fuentes oficiales (BCRP, MAAP, MINAM…) citadas en el texto no salían en las
+  // referencias (30-nov-2026). Desde el 8-dic-2026 vale en todos los productos.
+  const sinBuscarEnLaWeb = SIN_BUSCAR_EN_LA_WEB;
   const SU_OBRA = perfil.obra;
 
   /**
@@ -2927,11 +2928,19 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         if (f.idioma) señas.push(`en ${f.idioma}`);
         if (señas.length > 0) lineas.push(`   [${señas.join(' · ')}]`);
 
+        // Sin DOI (casi todas las tesis de repositorio), la dirección es lo que
+        // permite guardarla con "sinDoi" sin mandar al tesista a la web.
+        if (!f.doi) {
+          const direccion = f.enlace || f.url || f.pdfLibre;
+          lineas.push(`   Sin DOI · dirección: ${direccion || '(no consta)'}${f.tipo ? ` · tipo: ${f.tipo}` : ''}`);
+        }
+
         if (f.resumen) lineas.push(`   Resumen: ${resumenCorto(f.resumen)}`);
         return lineas.join('\n');
       });
 
       const cuantosHay = total > fuentes.length ? ` (hay ${total} en total)` : '';
+      const algunaSinDoi = fuentes.some((f) => !f.doi);
 
       return texto(
         avisoDeRespaldo +
@@ -2939,7 +2948,11 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
           'Cita EXACTAMENTE como están escritas, sin cambiar años, autores ni DOIs, y sin ' +
           'traducir los títulos: en la bibliografía va el título original. ' +
           'Y DI DE DÓNDE VIENEN: son del catálogo abierto, no de la biblioteca revisada de ' +
-          'Acosta. El tesista debería comprobar dónde se publicó cada una antes de citarla.',
+          'Acosta. El tesista debería comprobar dónde se publicó cada una antes de citarla.' +
+          (algunaSinDoi
+            ? ' Las que dicen «Sin DOI» se guardan igual, con "anadir_a_mis_fuentes" en "sinDoi" ' +
+              '(título, autores, año, dónde se publicó, tipo y esa dirección): no lo mandes a la web.'
+            : ''),
       );
     },
   );
@@ -3457,13 +3470,15 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         'no tienes el DOI exacto delante, dilo en vez de inventarlo. ' +
         'Lo repetido no se duplica y lo que el catálogo no conozca se te dirá por su nombre. ' +
         'LIBROS (casi nunca tienen DOI): pásalos en "isbns" con su ISBN; el servidor trae la ' +
-        'ficha. Para citar un libro NO hace falta su PDF: no se lo pidas al tesista.' +
-        (perfil.tipo === 'articulo'
-          ? ' Una fuente SIN DOI (informe, boletín, tesis de repositorio) que abriste en esta sesión ' +
-            'va en "sinDoi" con los datos copiados de su página y su dirección; así se cita con ' +
-            'clave y no queda [FALTA FUENTE] ni hay que mandarlo a la web.'
-          : ''),
-      inputSchema: perfil.tipo === 'articulo' ? ESQUEMA_ANADIR_REVISION : ESQUEMA_ANADIR,
+        'ficha. Para citar un libro NO hace falta su PDF: no se lo pidas al tesista. ' +
+        'Una fuente SIN DOI (una tesis de repositorio, un informe, un boletín, una norma) que ' +
+        'salió en "buscar_en_la_literatura" o que abriste en esta sesión va en "sinDoi" con los ' +
+        'datos copiados de la ficha o de su página y su dirección; las tesis se completan solas ' +
+        'con la ficha de ALICIA o LA Referencia. Un material que solo tiene el tesista (el manual ' +
+        'o el PPT de su curso) también va en "sinDoi": que lo adjunte en el chat y copias los ' +
+        'datos del archivo. Así se cita con clave, no queda [FALTA FUENTE] y NADIE TIENE QUE ' +
+        'ESCRIBIR LA FICHA A MANO EN LA WEB.',
+      inputSchema: ESQUEMA_ANADIR_REVISION,
     },
     async ({ dois = [], sinDoi = [], isbns = [] }) => {
       await licenseService.recordUsage({
@@ -3522,13 +3537,33 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         }
       }
       if (sinDoi.length > 0) {
-        const aMano = await propiasService.importarAMano({ userId: licencia.userId, fuentes: sinDoi });
-        lineas.push(
-          `${aMano.guardadas} sin DOI guardadas${aMano.repetidas > 0 ? ` (${aMano.repetidas} ya estaban)` : ''}; ` +
-            'búscalas con "buscar_fuentes" para tener su clave.',
-        );
-        if (dois.length === 0) {
-          lineas.push(`Ahora tiene ${aMano.total} fuentes propias.`);
+        // Sin dirección ni autor no hay de dónde sacar la referencia: es justo
+        // la que se escribe de memoria.
+        const sinDatos = sinDoi.filter((f) => !f.url && !String(f.autores ?? '').trim());
+        const validas = sinDoi.filter((f) => f.url || String(f.autores ?? '').trim());
+        if (sinDatos.length > 0) {
+          lineas.push(
+            `No guardé ${sinDatos.map((f) => `«${f.titulo}»`).join(', ')}: sin dirección hace falta el ` +
+              'autor o la institución, copiado del propio archivo. Pídele que lo adjunte en el chat.',
+          );
+        }
+        if (validas.length > 0) {
+          const { fichas, completadas } = await completarSinDoi(validas);
+          const aMano = await propiasService.importarAMano({ userId: licencia.userId, fuentes: fichas });
+          lineas.push(
+            `${aMano.guardadas} sin DOI guardadas${aMano.repetidas > 0 ? ` (${aMano.repetidas} ya estaban)` : ''}; ` +
+              'búscalas con "buscar_fuentes" para tener su clave.',
+          );
+          if (completadas.length > 0) {
+            lineas.push(
+              `Con la ficha oficial del repositorio: ${completadas.map((c) => `«${c.titulo}» (${c.origen})`).join(', ')}.`,
+            );
+          }
+          if (dois.length === 0) {
+            lineas.push(`Ahora tiene ${aMano.total} fuentes propias.`);
+            return texto(lineas.join(N));
+          }
+        } else if (dois.length === 0) {
           return texto(lineas.join(N));
         }
       }
@@ -3655,7 +3690,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
             'ESCRITORIO (la web de Zotero no tiene esta opción), seleccione los PDFs, clic ' +
             'derecho → «Recuperar metadatos del PDF» y sincronice; luego tú llamas a "mis_fuentes" ' +
             'con "actualizar": true. Los LIBROS puedes guardarlos tú con "anadir_a_mis_fuentes" y ' +
-            'su ISBN. Lo demás sin DOI puede subirlo en «Mis fuentes» y llenar la ficha a mano.',
+            'su ISBN, y lo demás sin DOI con "sinDoi" (que te adjunte el archivo en el chat).',
         );
       }
       if (zotero?.error) {

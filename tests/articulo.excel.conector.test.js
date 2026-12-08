@@ -8,7 +8,7 @@
  * - Al terminar de verificar las citas sale el de TRAZABILIDAD.xlsx.
  * - "enlace_del_word" da también los dos, aunque no haya manuscrito.
  * - En la revisión, guardar la Fase 1 no arma ninguna Matriz.
- * - "anadir_a_mis_fuentes" acepta fuentes sin DOI en el artículo empírico.
+ * - "anadir_a_mis_fuentes" acepta fuentes sin DOI en el artículo empírico (y en la tesis).
  */
 
 const test = require('node:test');
@@ -142,11 +142,12 @@ test('enlace_del_word da la Ficha, la Matriz y la trazabilidad aunque no haya ma
   assert.match(r, /- Trazabilidad de las citas: .*TRAZABILIDAD\.xlsx/);
 });
 
-test('anadir_a_mis_fuentes acepta fuentes sin DOI también en el artículo empírico', () => {
+test('anadir_a_mis_fuentes acepta fuentes sin DOI en los artículos y también en la tesis', () => {
   const esquema = (p) => herramientas(p).get('anadir_a_mis_fuentes').inputSchema['~standard'].jsonSchema.input();
   assert.ok(esquema('ARTICULO_SCIENTIFICOS').properties.sinDoi);
   assert.ok(esquema('ARTICULOS_REVIEW').properties.sinDoi);
-  assert.ok(!esquema('METODO_DE_TESIS_HUMANIZADOR').properties.sinDoi, 'la tesis sigue igual');
+  // La tesis las escribía a mano y no salían en las referencias (30-nov-2026).
+  assert.ok(esquema('METODO_DE_TESIS_HUMANIZADOR').properties.sinDoi);
 });
 
 test('la lista de fases dice de qué ruta es, no «Método de tesis»', async () => {

@@ -91,9 +91,11 @@ const ESQUEMA_ANADIR = fromJsonSchema({
 });
 
 /**
- * Lo mismo en la revisión, más las fuentes sin DOI abiertas en la sesión (un
- * informe, un boletín): sin esto quedaban como [FALTA FUENTE] y se mandaba al
- * tesista a añadirlas en la web (E2E de la revisión, 6-nov-2026).
+ * Lo mismo, más las fuentes sin DOI: sin esto quedaban como [FALTA FUENTE] y se
+ * mandaba al tesista a añadirlas en la web (E2E de la revisión, 6-nov-2026).
+ * Desde el 8-dic-2026 vale en todos los productos y también para el material
+ * que el tesista tiene en la mano (un PDF que adjuntó en el chat, el manual de
+ * su curso): nadie tiene que escribir la ficha en la web.
  */
 const ESQUEMA_ANADIR_REVISION = fromJsonSchema({
   type: 'object',
@@ -103,11 +105,12 @@ const ESQUEMA_ANADIR_REVISION = fromJsonSchema({
     sinDoi: {
       type: 'array',
       minItems: 1,
-      maxItems: 10,
+      maxItems: 20,
       description:
-        'Fuentes SIN DOI (un informe de un ministerio, un boletín, una tesis de repositorio) ' +
-        'que ABRISTE EN ESTA SESIÓN y de las que copiaste los datos de la propia página: título, ' +
-        'autores o institución, año y la dirección donde está. Nunca una recordada.',
+        'Fuentes SIN DOI: un informe de un ministerio, un boletín, una tesis de repositorio, una ' +
+        'norma, o un material que el tesista ADJUNTÓ EN EL CHAT (su PDF, el manual o el PPT de su ' +
+        'curso). Los datos se copian de la propia página o del propio archivo: título, autores o ' +
+        'institución, año y, si está en línea, la dirección. Nunca una recordada.',
       items: {
         type: 'object',
         properties: {
@@ -124,9 +127,21 @@ const ESQUEMA_ANADIR_REVISION = fromJsonSchema({
             description: 'Dónde se publicó: la institución, la serie o el repositorio.',
           },
           tipo: { type: 'string', enum: ['articulo', 'tesis', 'libro', 'informe', 'otro'] },
-          url: { type: 'string', minLength: 8, maxLength: 500, description: 'La dirección que abriste.' },
+          grado: {
+            type: 'string',
+            enum: ['pregrado', 'maestria', 'doctorado'],
+            description: 'Solo en las tesis, si consta.',
+          },
+          url: {
+            type: 'string',
+            minLength: 8,
+            maxLength: 500,
+            description:
+              'La dirección que abriste. Si es un archivo que adjuntó en el chat y no está en ' +
+              'línea, no la pongas: entonces "autores" es obligatorio.',
+          },
         },
-        required: ['titulo', 'url'],
+        required: ['titulo'],
         additionalProperties: false,
       },
     },

@@ -53,6 +53,7 @@ const bloquesDeAnalisis = require('../projects/project.bloques');
 const rService = require('../r/r.service');
 const { perfilDe, verificaCitas, esRevision } = require('../productos/producto.perfil');
 const scopusService = require('../scopus/scopus.service');
+const tesisPeruanas = require('../scopus/scopus.alicia');
 const corpusRevision = require('../references/corpus.revision');
 const revistasScopus = require('../scopus/scopus.revistas');
 const { MotorNoDisponible } = require('../r/r.motor');
@@ -137,7 +138,8 @@ const SIN_BUSCAR_EN_LA_WEB =
   'NO BUSQUES FUENTES EN LA WEB ni en el buscador del chat: lo que sale de ahí no tiene clave y no ' +
   'se puede citar en su documento. Busca solo con las herramientas de este conector. LO QUE NO ' +
   'TIENE DOI LO GUARDAS TÚ con "anadir_a_mis_fuentes", nunca lo mandes a escribir la ficha en la ' +
-  'web: un libro, en "isbns"; una tesis de repositorio, un informe o una norma que salió en una ' +
+  'web: un libro, en "isbns"; una tesis peruana, con "buscar_tesis_peruanas" y sus id en ' +
+  '"repositorio"; otra tesis de repositorio, un informe o una norma que salió en una ' +
   'búsqueda o que abriste, en "sinDoi" con su dirección; un material que solo tiene él (el ' +
   'manual o el PPT de su curso, un PDF suyo), pídele que lo ADJUNTE EN EL CHAT, copia los datos ' +
   'del propio archivo y guárdalo en "sinDoi". Después sale con su clave. NUNCA le ofrezcas una ' +
@@ -332,7 +334,7 @@ const fechaCorta = (iso) =>
     ? new Date(iso).toLocaleDateString('es-PE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Lima' })
     : 'fecha desconocida';
 
-const { ESQUEMA_FUENTES, ESQUEMA_ANADIR_REVISION, ESQUEMA_MIS_FUENTES, ESQUEMA_BOLA, ESQUEMA_LITERATURA, ESQUEMA_SCOPUS, ESQUEMA_GUARDAR_SCOPUS, ESQUEMA_CORPUS, ESQUEMA_REVISTA, GUARDAR_AVANCE, ESQUEMA_GUARDAR_AVANCE, ESQUEMA_GUARDAR_AVANCE_TSP, ESQUEMA_GUARDAR_AVANCE_LIBRO, ESQUEMA_GUARDAR_AVANCE_INFORME, GUARDAR_CAPITULO, ESQUEMA_GUARDAR_CAPITULO, ESQUEMA_GUARDAR_CAPITULO_INFORME, ESQUEMA_GUARDAR_ANALISIS, ESQUEMA_VER_ANALISIS, ESQUEMA_TRABAJAR_EN_R, ESQUEMA_VER_CAPITULO, ESQUEMA_REVISAR_EVIDENCIA, ESQUEMA_VERIFICAR_CITAS, ESQUEMA_REDACTAR, ESQUEMA_GUARDAR_AVANCE_DOCENTE, ESQUEMA_GUARDAR_CAPITULO_DOCENTE, ESQUEMA_VER_CAPITULO_DOCENTE } = require('./mcp.esquemas');
+const { ESQUEMA_TESIS_PERUANAS, ESQUEMA_FUENTES, ESQUEMA_ANADIR_REVISION, ESQUEMA_MIS_FUENTES, ESQUEMA_BOLA, ESQUEMA_LITERATURA, ESQUEMA_SCOPUS, ESQUEMA_GUARDAR_SCOPUS, ESQUEMA_CORPUS, ESQUEMA_REVISTA, GUARDAR_AVANCE, ESQUEMA_GUARDAR_AVANCE, ESQUEMA_GUARDAR_AVANCE_TSP, ESQUEMA_GUARDAR_AVANCE_LIBRO, ESQUEMA_GUARDAR_AVANCE_INFORME, GUARDAR_CAPITULO, ESQUEMA_GUARDAR_CAPITULO, ESQUEMA_GUARDAR_CAPITULO_INFORME, ESQUEMA_GUARDAR_ANALISIS, ESQUEMA_VER_ANALISIS, ESQUEMA_TRABAJAR_EN_R, ESQUEMA_VER_CAPITULO, ESQUEMA_REVISAR_EVIDENCIA, ESQUEMA_VERIFICAR_CITAS, ESQUEMA_REDACTAR, ESQUEMA_GUARDAR_AVANCE_DOCENTE, ESQUEMA_GUARDAR_CAPITULO_DOCENTE, ESQUEMA_VER_CAPITULO_DOCENTE } = require('./mcp.esquemas');
 
 const NOMBRE_SERVIDOR = 'acosta-research-tesis';
 const VERSION_SERVIDOR = '1.0.0';
@@ -2957,6 +2959,90 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
     },
   );
 
+  // ── Tesis peruanas: ALICIA (RENATI), lo mismo que la pestaña de la web ───
+  //
+  // E2E en claude.ai (8-dic-2026): pidió tres tesis peruanas de repositorio,
+  // buscó tres veces en OpenAlex, no salió ninguna y le pidió al tesista que
+  // le pegara los enlaces. Las tesis de pregrado y maestría solo están en
+  // ALICIA; la web ya las buscaba, el conector no.
+  server.registerTool(
+    'buscar_tesis_peruanas',
+    {
+      title: 'Buscar tesis peruanas (ALICIA / RENATI)',
+      description:
+        'Busca en ALICIA, el repositorio nacional del CONCYTEC donde están las TESIS PERUANAS de ' +
+        'pregrado, maestría y doctorado registradas en RENATI, y los artículos de las revistas de ' +
+        'las universidades peruanas. ÚSALA SIEMPRE que pida antecedentes nacionales o locales, ' +
+        'tesis peruanas o de su universidad: OpenAlex y Scopus casi no las tienen. El tema va EN ' +
+        'ESPAÑOL y con pocas palabras. Devuelve autor, año, título, tipo, universidad, enlace y ' +
+        'un «id». Para que pueda citarlas, PREGÚNTALE CUÁLES QUIERE y guárdalas con ' +
+        '"anadir_a_mis_fuentes" pasando esos id en "repositorio": la ficha la trae el ' +
+        'repositorio. NUNCA le pidas que las busque él ni que te pegue los enlaces.',
+      inputSchema: ESQUEMA_TESIS_PERUANAS,
+    },
+    async ({ tema, tipos = [], desdeAnio }) => {
+      const cupo = await cupoDePrueba('buscar_tesis_peruanas', tema);
+      if (cupo.bloqueo) return cupo.bloqueo;
+      await licenseService.recordUsage({
+        licenseId: licencia.id,
+        tool: 'buscar_tesis_peruanas',
+        prompt: tema,
+      });
+
+      const peticion = { consulta: tema, tipos, desde: desdeAnio ?? null };
+      let r;
+      try {
+        r = await tesisPeruanas.buscar(licencia.userId, peticion);
+        // Salió el respaldo y ALICIA sigue en camino: se la espera un poco,
+        // porque solo ella tiene las de pregrado.
+        if (r.fuente === 'lareferencia' && r.aliciaEnCamino) {
+          const deAlicia = await Promise.race([
+            tesisPeruanas.buscar(licencia.userId, { ...peticion, esperar: true }),
+            new Promise((listo) => setTimeout(() => listo(null), 20_000)),
+          ]);
+          if (deAlicia?.llego) r = deAlicia;
+        }
+      } catch (fallo) {
+        await licenseService.releaseLimits(cupo.reserva);
+        return texto(
+          `Los repositorios peruanos no responden ahora (${fallo.message}). No es nada que haya ` +
+            'hecho el tesista. Prueba de nuevo en unos minutos; mientras, "buscar_en_la_literatura" ' +
+            'con "pais": "pe" trae artículos peruanos.',
+        );
+      }
+
+      if (!r.resultados?.length) {
+        return texto(
+          `ALICIA no tiene nada con «${tema}». Prueba con menos palabras o con sinónimos (por ` +
+            'ejemplo, sin el nombre de la ciudad). Si de verdad no hay nada, es un hallazgo que va ' +
+            'en la justificación.',
+        );
+      }
+
+      const fichas = r.resultados.slice(0, 15).map((f, i) =>
+        [
+          `${i + 1}. ${f.autores || '(autor no consta)'} (${f.anio ?? 's. f.'}). ${f.titulo}. ` +
+            `[${f.tipo}${f.universidad ? `, ${f.universidad}` : ''}]${f.yaLaTienes ? ' — YA LA TIENE' : ''}`,
+          f.url ? `   ${f.url}` : null,
+          `   id: ${f.id}`,
+          f.resumen ? `   Resumen: ${resumenCorto(f.resumen)}` : null,
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      );
+
+      const deDonde =
+        r.fuente === 'lareferencia'
+          ? 'ALICIA tarda ahora: estas vienen de LA Referencia (su copia; sin las de pregrado).'
+          : 'De ALICIA (RENATI).';
+      return texto(
+        `${deDonde} ${r.total} resultados para «${tema}»; van los primeros:\n\n${fichas.join('\n\n')}\n\n` +
+          'Para citarlas, pregúntale cuáles quiere y guárdalas con "anadir_a_mis_fuentes" en ' +
+          '"repositorio" con sus id. No copies los datos a mano ni lo mandes a la web.',
+      );
+    },
+  );
+
   // ── Scopus, el mismo buscador de la web ──────────────────────────────────
   //
   // Sin esto, el tesista que pedía «busca en Scopus» oía «no tengo acceso a
@@ -3471,6 +3557,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         'Lo repetido no se duplica y lo que el catálogo no conozca se te dirá por su nombre. ' +
         'LIBROS (casi nunca tienen DOI): pásalos en "isbns" con su ISBN; el servidor trae la ' +
         'ficha. Para citar un libro NO hace falta su PDF: no se lo pidas al tesista. ' +
+        'TESIS PERUANAS de "buscar_tesis_peruanas": pasa sus id en "repositorio". ' +
         'Una fuente SIN DOI (una tesis de repositorio, un informe, un boletín, una norma) que ' +
         'salió en "buscar_en_la_literatura" o que abriste en esta sesión va en "sinDoi" con los ' +
         'datos copiados de la ficha o de su página y su dirección; las tesis se completan solas ' +
@@ -3480,17 +3567,34 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         'ESCRIBIR LA FICHA A MANO EN LA WEB.',
       inputSchema: ESQUEMA_ANADIR_REVISION,
     },
-    async ({ dois = [], sinDoi = [], isbns = [] }) => {
+    async ({ dois = [], sinDoi = [], isbns = [], repositorio = [] }) => {
       await licenseService.recordUsage({
         licenseId: licencia.id,
         tool: 'anadir_a_mis_fuentes',
       });
 
-      if (dois.length === 0 && sinDoi.length === 0 && isbns.length === 0) {
-        return texto('No llegó nada que guardar: pasa "dois", "isbns" o "sinDoi".');
+      if (dois.length === 0 && sinDoi.length === 0 && isbns.length === 0 && repositorio.length === 0) {
+        return texto('No llegó nada que guardar: pasa "dois", "isbns", "repositorio" o "sinDoi".');
       }
 
       const lineas = [];
+      if (repositorio.length > 0) {
+        try {
+          const rep = await tesisPeruanas.importar(licencia.userId, { ids: repositorio });
+          lineas.push(
+            `${rep.guardadas} del repositorio guardadas${rep.repetidas > 0 ? ` (${rep.repetidas} ya las tenía)` : ''}` +
+              `${rep.noEncontradas > 0 ? `; ${rep.noEncontradas} ya no las devuelve el repositorio: vuelve a buscarlas` : ''}.`,
+          );
+        } catch (fallo) {
+          lineas.push(`No se pudieron guardar las del repositorio: ${fallo.message}`);
+        }
+        if (dois.length === 0 && sinDoi.length === 0 && isbns.length === 0) {
+          return texto(
+            `${lineas.join(N)}${N}${N}Ya se pueden citar: búscalas con "buscar_fuentes" o "mis_fuentes" ` +
+              'y usa la clave AR que te devuelva. NO escribas la cita a mano.',
+          );
+        }
+      }
       if (isbns.length > 0) {
         const libros = await propiasService.importarPorIsbn({ userId: licencia.userId, isbns });
         if (libros.guardadas > 0) lineas.push(`${libros.guardadas} libros nuevos en su biblioteca.`);

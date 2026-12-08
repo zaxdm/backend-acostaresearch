@@ -310,7 +310,7 @@ test('el esquema de TODAS las herramientas es uno que el servidor de verdad acep
   }
 });
 
-test('siguen registradas las mismas 28 herramientas', () => {
+test('siguen registradas las mismas 29 herramientas', () => {
   // 17 desde que existe «enlace_del_word»: el Word lo arma el servidor, en la
   // norma del proyecto, y Claude da el enlace en vez de fabricarlo él.
   // 18 desde «mis_fuentes»: ver su biblioteca y su Zotero sin tener un tema.
@@ -327,8 +327,9 @@ test('siguen registradas las mismas 28 herramientas', () => {
   //    un capítulo y trabajar solo lo que marcó un reporte de Turnitin.
   // 30 con la búsqueda de Scopus encendida: «buscar_en_scopus» y
   //    «guardar_de_scopus» solo se registran si el servidor tiene la clave.
+  // 29 desde «buscar_tesis_peruanas» (8-dic-2026): ALICIA desde el conector.
   const conScopus = require('../src/config/env').scopusApiEnabled;
-  assert.equal(registradas.size, conScopus ? 30 : 28);
+  assert.equal(registradas.size, conScopus ? 31 : 29);
   for (const nombre of [
     'listar_capitulos',
     'mi_proyecto',

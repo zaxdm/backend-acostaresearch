@@ -102,6 +102,16 @@ const ESQUEMA_ANADIR_REVISION = fromJsonSchema({
   properties: {
     dois: DOIS_A_ANADIR,
     isbns: ISBNS_A_ANADIR,
+    repositorio: {
+      type: 'array',
+      minItems: 1,
+      maxItems: 20,
+      items: { type: 'string', minLength: 5, maxLength: 200 },
+      description:
+        'Los identificadores («id: …») de las tesis y artículos que salieron en ' +
+        '"buscar_tesis_peruanas" y que el tesista quiere guardar. La ficha la trae el ' +
+        'repositorio: no copies sus datos a "sinDoi".',
+    },
     sinDoi: {
       type: 'array',
       minItems: 1,
@@ -204,6 +214,33 @@ const ESQUEMA_BOLA = fromJsonSchema({
       description: 'Cuántas devolver de cada lado. Por defecto 8.',
     },
   },
+  additionalProperties: false,
+});
+
+/**
+ * Tesis peruanas de ALICIA (RENATI), lo mismo que la pestaña de la web. Ni
+ * OpenAlex ni Scopus tienen las de pregrado y maestría (E2E en claude.ai,
+ * 8-dic-2026: tres búsquedas en OpenAlex y ninguna tesis peruana).
+ */
+const ESQUEMA_TESIS_PERUANAS = fromJsonSchema({
+  type: 'object',
+  properties: {
+    tema: {
+      type: 'string',
+      minLength: 3,
+      maxLength: 300,
+      description:
+        'Palabras clave EN ESPAÑOL, como se titulan las tesis peruanas: «satisfacción laboral ' +
+        'docentes», «clima organizacional Trujillo». Pocas palabras: se buscan todas a la vez.',
+    },
+    tipos: {
+      type: 'array',
+      items: { type: 'string', enum: ['pregrado', 'maestria', 'doctorado', 'articulos'] },
+      description: 'Acota el tipo. Sin él entran todos.',
+    },
+    desdeAnio: { type: 'integer', minimum: 1950, maximum: 2100, description: 'Solo desde ese año.' },
+  },
+  required: ['tema'],
   additionalProperties: false,
 });
 
@@ -1173,4 +1210,4 @@ const ESQUEMA_VERIFICAR_CITAS = fromJsonSchema({
   additionalProperties: false,
 });
 
-module.exports = { ESQUEMA_FUENTES, ESQUEMA_ANADIR, ESQUEMA_ANADIR_REVISION, ESQUEMA_MIS_FUENTES, ESQUEMA_BOLA, ESQUEMA_LITERATURA, ESQUEMA_SCOPUS, ESQUEMA_GUARDAR_SCOPUS, ESQUEMA_CORPUS, ESQUEMA_REVISTA, GUARDAR_AVANCE, ESQUEMA_GUARDAR_AVANCE, ESQUEMA_GUARDAR_AVANCE_TSP, ESQUEMA_GUARDAR_AVANCE_LIBRO, ESQUEMA_GUARDAR_AVANCE_INFORME, GUARDAR_CAPITULO, ESQUEMA_GUARDAR_CAPITULO, ESQUEMA_GUARDAR_CAPITULO_INFORME, ESQUEMA_GUARDAR_ANALISIS, ESQUEMA_VER_ANALISIS, ESQUEMA_TRABAJAR_EN_R, ESQUEMA_VER_CAPITULO, ESQUEMA_REVISAR_EVIDENCIA, ESQUEMA_VERIFICAR_CITAS, ESQUEMA_REDACTAR, ESQUEMA_GUARDAR_AVANCE_DOCENTE, ESQUEMA_GUARDAR_CAPITULO_DOCENTE, ESQUEMA_VER_CAPITULO_DOCENTE };
+module.exports = { ESQUEMA_TESIS_PERUANAS, ESQUEMA_FUENTES, ESQUEMA_ANADIR, ESQUEMA_ANADIR_REVISION, ESQUEMA_MIS_FUENTES, ESQUEMA_BOLA, ESQUEMA_LITERATURA, ESQUEMA_SCOPUS, ESQUEMA_GUARDAR_SCOPUS, ESQUEMA_CORPUS, ESQUEMA_REVISTA, GUARDAR_AVANCE, ESQUEMA_GUARDAR_AVANCE, ESQUEMA_GUARDAR_AVANCE_TSP, ESQUEMA_GUARDAR_AVANCE_LIBRO, ESQUEMA_GUARDAR_AVANCE_INFORME, GUARDAR_CAPITULO, ESQUEMA_GUARDAR_CAPITULO, ESQUEMA_GUARDAR_CAPITULO_INFORME, ESQUEMA_GUARDAR_ANALISIS, ESQUEMA_VER_ANALISIS, ESQUEMA_TRABAJAR_EN_R, ESQUEMA_VER_CAPITULO, ESQUEMA_REVISAR_EVIDENCIA, ESQUEMA_VERIFICAR_CITAS, ESQUEMA_REDACTAR, ESQUEMA_GUARDAR_AVANCE_DOCENTE, ESQUEMA_GUARDAR_CAPITULO_DOCENTE, ESQUEMA_VER_CAPITULO_DOCENTE };

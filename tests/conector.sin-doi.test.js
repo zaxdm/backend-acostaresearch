@@ -39,6 +39,7 @@ const alicia = require('../src/modules/references/alicia.client');
 const lareferencia = require('../src/modules/references/lareferencia.client');
 const openalex = require('../src/modules/references/openalex.client');
 const { completarSinDoi } = require('../src/modules/references/identificar.service');
+const tesisPeruanas = require('../src/modules/scopus/scopus.alicia');
 
 licenseService.recordUsage = async () => {};
 licenseService.releaseLimits = async () => {};
@@ -146,4 +147,41 @@ test('"buscar_en_la_literatura" da la dirección de lo que no tiene DOI', async 
   assert.match(t, /Sin DOI · dirección: https:\/\/repositorio\.ucv\.edu\.pe\/handle\/1 · tipo: dissertation/);
   assert.equal((t.match(/Sin DOI · dirección/g) ?? []).length, 1);
   assert.match(t, /se guardan igual, con "anadir_a_mis_fuentes" en "sinDoi"/);
+});
+
+test('"buscar_tesis_peruanas" busca en ALICIA y da el id para guardarla', async () => {
+  let pedida = null;
+  tesisPeruanas.buscar = async (userId, peticion) => {
+    pedida = { userId, ...peticion };
+    return {
+      fuente: 'alicia',
+      aliciaEnCamino: false,
+      total: 41,
+      resultados: [
+        { id: 'UNIT_abc123', titulo: 'Satisfacción laboral y desempeño docente en Trujillo', autores: 'Rojas Vega, Ana María', anio: 2021, tipo: 'Tesis de maestría', universidad: 'Universidad Nacional de Trujillo', url: 'https://hdl.handle.net/20.500.14414/1', yaLaTienes: false },
+      ],
+    };
+  };
+  const buscar = herramientas('METODO_DE_TESIS_HUMANIZADOR').get('buscar_tesis_peruanas');
+  const t = textoDe(await buscar.manejador({ tema: 'satisfacción laboral docentes Trujillo', tipos: ['maestria'] }));
+  assert.equal(pedida.userId, 'u1');
+  assert.equal(pedida.consulta, 'satisfacción laboral docentes Trujillo');
+  assert.deepEqual(pedida.tipos, ['maestria']);
+  assert.match(t, /De ALICIA \(RENATI\)/);
+  assert.match(t, /Rojas Vega, Ana María \(2021\)\. Satisfacción laboral y desempeño docente en Trujillo\. \[Tesis de maestría, Universidad Nacional de Trujillo\]/);
+  assert.match(t, /id: UNIT_abc123/);
+  assert.match(t, /"repositorio"/);
+});
+
+test('"anadir_a_mis_fuentes" guarda por "repositorio" con la ficha del repositorio', async () => {
+  let ids = null;
+  tesisPeruanas.importar = async (userId, { ids: lista }) => {
+    ids = lista;
+    return { guardadas: 2, repetidas: 1, noEncontradas: 0, total: 10 };
+  };
+  const anadir = herramientas('METODO_DE_TESIS_HUMANIZADOR').get('anadir_a_mis_fuentes');
+  const t = textoDe(await anadir.manejador({ repositorio: ['UNIT_abc123', 'UPAO_def456', 'PE_ghi789'] }));
+  assert.deepEqual(ids, ['UNIT_abc123', 'UPAO_def456', 'PE_ghi789']);
+  assert.match(t, /2 del repositorio guardadas \(1 ya las tenía\)/);
+  assert.match(t, /clave AR/);
 });

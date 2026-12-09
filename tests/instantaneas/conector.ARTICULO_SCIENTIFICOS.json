@@ -511,7 +511,7 @@
   {
     "nombre": "redactar",
     "titulo": "Trabajar un capítulo",
-    "descripcion": "Trabaja un capítulo de la tesis con el método de Acosta | IA & Research, y abre también las herramientas de apoyo de esta licencia: van por el mismo \"capitulo\", con su clave del catálogo. Envía lo que el tesista quiere hacer o responder, y devuelve el siguiente paso. Es una conversación: manda el mismo \"sesion\" en cada llamada del mismo hilo.\n\nLas herramientas de apoyo NO esperan a que la tesis esté terminada: se abren en cuanto él tiene lo que piden —un informe de similitud y su documento, un texto que suena a IA, un capítulo que quiere pulir—, aunque esté a mitad de otra cosa. Qué hace cada una y qué le pide, en \"listar_capitulos\".",
+    "descripcion": "Trabaja un capítulo de la tesis con el método de Acosta | IA & Research, y abre también las herramientas de apoyo de esta licencia: van por el mismo \"capitulo\", con su clave del catálogo. Envía lo que el tesista quiere hacer o responder, y devuelve el siguiente paso. Es una conversación: manda el mismo \"sesion\" en cada llamada del mismo hilo.\n\nLas herramientas de apoyo NO esperan a que la tesis esté terminada: se abren en cuanto él tiene lo que piden —un informe de similitud y su documento, un texto que suena a IA, un capítulo que quiere pulir—, aunque esté a mitad de otra cosa. Qué hace cada una y qué le pide, en \"listar_capitulos\".\n\nSi va a SUSTENTAR (habla de su sustentación, del jurado, de un simulacro o de las diapositivas o la PPT de su trabajo), ÚSALA con capitulo \"sustentacion\" antes de preguntarle nada ni pedirle que adjunte su trabajo: ya está guardado en su proyecto.",
     "esquema": {
       "type": "object",
       "properties": {

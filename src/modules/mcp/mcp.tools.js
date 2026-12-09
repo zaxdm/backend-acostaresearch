@@ -2329,7 +2329,10 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         'Las herramientas de apoyo NO esperan a que la tesis esté terminada: se abren en cuanto ' +
         'él tiene lo que piden —un informe de similitud y su documento, un texto que suena a IA, ' +
         'un capítulo que quiere pulir—, aunque esté a mitad de otra cosa. Qué hace cada una y ' +
-        'qué le pide, en "listar_capitulos".',
+        'qué le pide, en "listar_capitulos".\n\n' +
+        'Si va a SUSTENTAR (habla de su sustentación, del jurado, de un simulacro o de las ' +
+        'diapositivas o la PPT de su trabajo), ÚSALA con capitulo "sustentacion" antes de ' +
+        'preguntarle nada ni pedirle que adjunte su trabajo: ya está guardado en su proyecto.',
       inputSchema: ESQUEMA_REDACTAR,
     },
     async ({ capitulo, mensaje, sesion, referencia, paso, tema }) => {

@@ -106,6 +106,8 @@ test('"ver_mi_documento" con párrafos ya humanizados trae las reglas de otra pa
   assert.match(t, /15 humanizados/);
   assert.match(t, /SI PIDE OTRA PASADA/);
   assert.match(t, /NUNCA partas en frases cortas/);
+  // La primera tanda pedida con "desde": 1 también es la primera.
+  assert.match(salida(await herramienta('ver_mi_documento', { desde: 1 })), /SI PIDE OTRA PASADA/);
 });
 
 test('"ver_mi_documento" sin nada humanizado, o en la tanda siguiente, no las repite', async () => {

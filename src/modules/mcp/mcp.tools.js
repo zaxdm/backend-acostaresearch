@@ -4559,7 +4559,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
           'tal cual sale aquí («[1]», «(Tinto, 1975)») junto a su afirmación, y el campo de ' +
           'Zotero vuelve a ese sitio intacto. No le digas que no puedes tocar esos párrafos. ' +
           'No guardes nada hasta haberle enseñado lo que vas a guardar y tener su visto bueno.' +
-          (leido.humanizados > 0 && !desde
+          (leido.humanizados > 0 && (!desde || desde <= leido.primero)
             ? `${N}${N}${reglasDeOtraPasada({
                 leer: 'esta herramienta, tanda a tanda',
                 guardar: '"humanizar_mi_documento" (con el número de cada párrafo)',

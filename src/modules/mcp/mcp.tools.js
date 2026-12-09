@@ -277,6 +277,10 @@ const REGLAS_DE_REDACCION = [
  *
  * Desde el 5-dic-2026 (4.4.1) lleva también los rótulos del evaluador y lo que
  * observaron los asesores (relación y no causa, autores, tope del resumen).
+ *
+ * Desde el 9-dic-2026 (4.5), las zonas que las hojas testigo encontraron
+ * marcadas tras la receta (regla 8) y la cuenta entre bloques, para llegar a
+ * 0 % en la primera pasada.
  */
 const REGLAS_DE_HUMANIZAR = [
   'CÓMO HUMANIZAR. Bloques de hasta 10 párrafos, con el modo que eligió el tesista: revisar cada bloque ' +
@@ -287,7 +291,8 @@ const REGLAS_DE_HUMANIZAR = [
     'Salvo las remisiones cortas a tablas y figuras («En la tabla 1 se observan los resultados»), que ' +
     'pueden quedar como estaban.',
   '2. FUNDE oraciones (media de 30 a 37 palabras, largos desiguales); NUNCA partas en frases cortas. ' +
-    'Evita rachas de tres o más oraciones de 40 palabras o más. Mismo largo de párrafo, sin resumir. ' +
+    'Evita rachas de tres o más oraciones de 40 palabras o más, y ninguna pasa de unas 55. Mismo largo ' +
+    'de párrafo, sin resumir. ' +
     'Imita la VOZ DEL AUTOR: sus conectores y palabras corrientes, sin subir el registro.',
   '3. Quita: generalizaciones con «Cuando…/Si…» (bájalas al caso); valoraciones como fundamental, ' +
     'esencial o clave; «permite»; «…, lo que / lo cual» tras coma; series de tres (salvo listas de datos); ' +
@@ -311,6 +316,22 @@ const REGLAS_DE_HUMANIZAR = [
     '«determina». Con dos autoras, nunca «el investigador». Pretéritos con tilde. El resumen no pasa del ' +
     'tope de su guía. Lo que esté mal y no puedas cambiar («p = 0,000», una cita sin referencia) va en el ' +
     'informe final.',
+  '8. Lo que siguió marcado tras una buena reescritura, escríbelo así desde la primera pasada: en la ' +
+    'discusión y los resultados, las cifras dentro de la oración del hallazgo, nunca como remate aparte de ' +
+    'coeficientes ni con «demostró un efecto directo y significativo»; el cierre de cada antecedente, llano ' +
+    '(quién, dónde, con quiénes, qué halló), con su Rho o su prueba dentro de lo que halló; la metodología y ' +
+    'la búsqueda de una revisión (muestra, supuestos, criterios, validez, bases y descriptores) contando lo ' +
+    'que se hizo en este estudio, en registro formal; las conclusiones sin el mismo esqueleto y apoyadas en ' +
+    'el dato de su objetivo; las recomendaciones sin copiar las conclusiones (quién, qué, dónde); un ' +
+    'concepto de la problemática unido al caso, no como definición de manual. Nunca añadas ejemplos que el ' +
+    'autor no puso.',
+  'ENTRE BLOQUES: anota con qué palabras abriste cada párrafo y qué enlaces usaste; en el bloque siguiente ' +
+    'no repitas esa apertura ni pongas el mismo enlace en más de dos o tres párrafos del documento. Antes ' +
+    'del Word, repaso de conjunto: lo que aún se repita en todo el documento (la misma apertura en tres o ' +
+    'más párrafos, el mismo cierre en una serie) se cambia solo en esa pieza. Guardar seguido no es ir ' +
+    'rápido: cada bloque lleva la misma reescritura y relectura. Lo que no resaltó el primer reporte de un ' +
+    'texto escrito con IA no cuenta como limpio. Las celdas de tabla con prosa larga también cuentan para ' +
+    'la IA y no pasan por aquí: avísalo en el informe.',
   'RITMO: relee el bloque entero antes de guardarlo, aunque no lo enseñes. Si eligió guardar seguido, ' +
     'no pidas más aprobaciones: una línea por bloque («Bloque 3: 10 párrafos guardados, quedan 24»), con ' +
     'las cifras reales del servidor. Los no guardados vuelven a salir. Rehaz lo rechazado o con aviso de ' +

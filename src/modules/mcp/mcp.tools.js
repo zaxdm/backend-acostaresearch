@@ -319,6 +319,30 @@ const REGLAS_DE_HUMANIZAR = [
 ].join(N);
 
 /**
+ * Otra pasada sobre lo ya humanizado («humanízalo más»). Sin esto, con todo
+ * humanizado, el asistente no recibía las reglas y en una conversación nueva
+ * reescribía con su propia receta (frases cortas, «Por ello»): en la prueba del
+ * 8-dic-2026 un Word que Turnitin daba 0 % pasó a 62 %. Va con las reglas.
+ */
+function reglasDeOtraPasada({ leer, guardar }) {
+  return (
+    'SI PIDE OTRA PASADA sobre lo ya humanizado («humanízalo más», «sigue saliendo IA»): ANTES pregúntale, ' +
+    'con opciones para tocar, qué le dio el reporte de IA de Turnitin del Word que le diste. ' +
+    '· 0 %: ya está. Recomiéndale NO volver a pasarlo: cada pasada de más lo aleja de su voz y puede SUBIR ' +
+    'la IA. Solo si insiste después de saberlo, haz la pasada con estas reglas. ' +
+    '· «*%» (con asterisco): es entre 1 % y 19 % y Turnitin no resalta nada. NO es un buen resultado: la ' +
+    'meta es 0 %. Haz una pasada completa con estas reglas. ' +
+    '· Un número (20 % o más): que resalte en rojo esos párrafos ENTEROS en su Word, lo suba por el enlace ' +
+    'de "subir_mi_documento" y trabajas solo eso con "ver_lo_marcado" ("rojo"). ' +
+    `CÓMO SE HACE LA PASADA: léelo con ${leer} (lo humanizado sale con su texto nuevo), reescribe cada ` +
+    `párrafo desde ESE texto con las reglas de abajo, por bloques de hasta 10, y guarda con ${guardar}. ` +
+    '«Más a fondo» NO es otra receta: nada de partir en frases cortas ni alternar cortas y largas, nada de ' +
+    '«Por ello», «No se trata de…», «Conviene» ni dos puntos de bisagra. Eso es lo que sube la IA.' +
+    `${N}${N}${REGLAS_DE_HUMANIZAR}`
+  );
+}
+
+/**
  * Lo que el tesista resaltó en rojo en su Word: su reporte hecho a mano. Van
  * delante de las reglas del reporte, que valen igual para lo rojo.
  */
@@ -4251,6 +4275,10 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
       leido.modo === 'capitulos'
         ? '"reescribir_parrafos" (un capítulo por llamada, con el número de cada párrafo)'
         : '"humanizar_mi_documento" (con el número de cada párrafo)';
+    const otraPasada = `${N}${N}${reglasDeOtraPasada({
+      leer: leido.modo === 'capitulos' ? '"ver_capitulo" ("texto": true)' : '"ver_mi_documento"',
+      guardar,
+    })}`;
     const cabecera = todo
       ? leido.modo === 'capitulos'
         ? `Humanizar ${leido.capitulo ? `el capítulo «${leido.capitulo}»` : 'los capítulos guardados'}`
@@ -4270,7 +4298,8 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         `${cabecera} · ${leido.marcados} párrafos · NO QUEDA NINGUNO POR HUMANIZAR.${N}${N}` +
         'Dale su Word con "enlace_del_word" y un informe breve. Que lo pase completo por Turnitin y, si ' +
         'algo sigue marcado, resalte en rojo esos párrafos ENTEROS y suba ese Word por el mismo enlace de ' +
-        '"subir_mi_documento". No le prometas ningún porcentaje.'
+        '"subir_mi_documento". No le prometas ningún porcentaje.' +
+        otraPasada
       );
     }
     if (leido.lineas.length === 0 && rojo) {
@@ -4279,7 +4308,8 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         'Dale su Word con "enlace_del_word" y un informe breve. El resaltado rojo sigue en su Word: que lo ' +
         'quite él cuando lo revise. Que pase el documento completo por Turnitin; si vuelve algo marcado, ' +
         'resalte en rojo solo esos párrafos ENTEROS y suba ese Word por el mismo enlace de ' +
-        '"subir_mi_documento". Lo limpio no se toca. No le prometas ningún porcentaje.'
+        '"subir_mi_documento". Lo limpio no se toca. No le prometas ningún porcentaje.' +
+        otraPasada
       );
     }
     if (leido.lineas.length === 0) {
@@ -4528,7 +4558,13 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
           'el párrafo se humaniza o se mejora con "humanizar_mi_documento" copiando cada cita ' +
           'tal cual sale aquí («[1]», «(Tinto, 1975)») junto a su afirmación, y el campo de ' +
           'Zotero vuelve a ese sitio intacto. No le digas que no puedes tocar esos párrafos. ' +
-          'No guardes nada hasta haberle enseñado lo que vas a guardar y tener su visto bueno.',
+          'No guardes nada hasta haberle enseñado lo que vas a guardar y tener su visto bueno.' +
+          (leido.humanizados > 0 && !desde
+            ? `${N}${N}${reglasDeOtraPasada({
+                leer: 'esta herramienta, tanda a tanda',
+                guardar: '"humanizar_mi_documento" (con el número de cada párrafo)',
+              })}`
+            : ''),
       );
     },
   );

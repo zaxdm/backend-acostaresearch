@@ -152,6 +152,7 @@ async function subirEnSuTurno({ userId, productCode, buffer, nombre }) {
   const vigentes = parrafos.map((p) => ({ ...p, texto: textoVigente(p, reescritos) }));
   const anteriores = await almacen.leerCitasDeDocumento(proyecto.id);
   const { citados, perdidos } = documento.reubicar(anteriores, vigentes);
+  const reporteDeOtroWord = await reporteDeOtroDocumento(proyecto.id, parrafos);
 
   const ficha = {
     nombre: nombre || 'documento.docx',
@@ -162,6 +163,7 @@ async function subirEnSuTurno({ userId, productCode, buffer, nombre }) {
   await almacen.guardarDocumento(proyecto.id, buffer, ficha);
   await almacen.guardarCitasDeDocumento(proyecto.id, citados);
   await almacen.guardarReescritosDeDocumento(proyecto.id, reescritos);
+  if (reporteDeOtroWord) await almacen.borrarReporteSimilitud(proyecto.id);
 
   return {
     ...ficha,
@@ -170,6 +172,28 @@ async function subirEnSuTurno({ userId, productCode, buffer, nombre }) {
     humanizados: Object.keys(reescritos).length,
     humanizadosPerdidos,
   };
+}
+
+/** El reporte de similitud que acaba de subir (con su Word, o justo antes) se queda aunque cambie el Word. */
+const REPORTE_RECIENTE_MS = 30 * 60 * 1000;
+
+/**
+ * Si el reporte de similitud guardado es del Word anterior y el nuevo es otro
+ * documento. Se cruzaba igual con el nuevo y el humanizador rechazaba párrafos
+ * por fuentes de otra tesis (prueba del 8-dic-2026). Es otro documento cuando
+ * menos de la mitad de sus párrafos estaban en el anterior; un reporte subido
+ * hace menos de media hora se queda, porque puede ser el de este Word.
+ */
+async function reporteDeOtroDocumento(projectId, parrafos) {
+  const reporte = await almacen.leerReporteSimilitud(projectId).catch(() => null);
+  if (!reporte) return false;
+  const subido = Date.parse(reporte.subidoAt ?? '');
+  if (Number.isFinite(subido) && Date.now() - subido < REPORTE_RECIENTE_MS) return false;
+  const anterior = await almacen.leerDocumento(projectId);
+  if (!anterior) return false;
+  const delAnterior = new Set(documento.leer(anterior).map((p) => documento.esqueleto(p.texto)));
+  const comunes = parrafos.filter((p) => delAnterior.has(documento.esqueleto(p.texto))).length;
+  return comunes * 2 < parrafos.length;
 }
 
 /**

@@ -47,6 +47,7 @@ sustituir('../src/modules/projects/project.storage', {
   guardarReporteIaDeDocumento: async (id, reporte) => disco.set(`${id}:reporteIa`, reporte),
   leerReporteSimilitud: async (id) => disco.get(`${id}:reporteSimilitud`) ?? null,
   guardarReporteSimilitud: async (id, reporte) => disco.set(`${id}:reporteSimilitud`, reporte),
+  borrarReporteSimilitud: async (id) => disco.delete(`${id}:reporteSimilitud`),
   leerVoz: async (id) => disco.get(`${id}:voz`) ?? null,
   guardarVoz: async (id, v) => disco.set(`${id}:voz`, v),
   borrarDocumento: async (id) =>
@@ -499,4 +500,32 @@ test('partirCitado deja cada marca con su parte', () => {
     'Uno dos [AR11111111].',
     'Tres [FALTA FUENTE].',
   ]);
+});
+
+// 8-dic-2026: el reporte de similitud de otra tesis seguía cruzándose con el Word
+// nuevo y el humanizador rechazaba párrafos por fuentes que no eran suyas.
+const HACE_DOS_HORAS = () => new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+const TESIS_A = ['La inteligencia artificial cambia la escuela.', 'El pensamiento crítico se evalúa con tareas.', 'Los docentes usan nuevas plataformas.'];
+const TESIS_B = ['La comprensión lectora es baja en secundaria.', 'Los estudiantes no infieren lo que leen.', 'El hábito lector es escaso en casa.'];
+
+test('al subir otro documento se quita el reporte de similitud del anterior', async () => {
+  await servicio.subir({ userId: 'u1', productCode: 'METODO', buffer: docx(TESIS_A), nombre: 'a.docx' });
+  disco.set('p1:reporteSimilitud', { tipo: 'similitud', porcentaje: 29, subidoAt: HACE_DOS_HORAS() });
+  await servicio.subir({ userId: 'u1', productCode: 'METODO', buffer: docx(TESIS_B), nombre: 'b.docx' });
+  assert.equal(disco.has('p1:reporteSimilitud'), false);
+});
+
+test('una versión corregida del mismo Word conserva su reporte de similitud', async () => {
+  await servicio.subir({ userId: 'u1', productCode: 'METODO', buffer: docx(TESIS_A), nombre: 'a.docx' });
+  disco.set('p1:reporteSimilitud', { tipo: 'similitud', porcentaje: 29, subidoAt: HACE_DOS_HORAS() });
+  const corregida = [...TESIS_A.slice(0, 2), 'Los docentes usan plataformas nuevas.'];
+  await servicio.subir({ userId: 'u1', productCode: 'METODO', buffer: docx(corregida), nombre: 'a.docx' });
+  assert.equal(disco.get('p1:reporteSimilitud')?.porcentaje, 29);
+});
+
+test('el reporte recién subido se queda aunque el Word que llega después sea otro', async () => {
+  await servicio.subir({ userId: 'u1', productCode: 'METODO', buffer: docx(TESIS_A), nombre: 'a.docx' });
+  disco.set('p1:reporteSimilitud', { tipo: 'similitud', porcentaje: 18, subidoAt: new Date().toISOString() });
+  await servicio.subir({ userId: 'u1', productCode: 'METODO', buffer: docx(TESIS_B), nombre: 'b.docx' });
+  assert.equal(disco.get('p1:reporteSimilitud')?.porcentaje, 18);
 });

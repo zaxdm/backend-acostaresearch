@@ -458,6 +458,17 @@ const leerReporteSimilitud = (projectId) => leerJson(rutaDeDocumento(projectId, 
 const guardarReporteSimilitud = (projectId, reporte) =>
   escribirJson(rutaDeDocumento(projectId, 'reporteSimilitud'), reporte);
 
+/** Quita el reporte de similitud (el de otro Word). False si no había. */
+async function borrarReporteSimilitud(projectId) {
+  try {
+    await fs.unlink(rutaDeDocumento(projectId, 'reporteSimilitud'));
+    return true;
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
 /**
  * Dos o tres párrafos que escribió el tesista sin ayuda: los que Turnitin dio
  * limpios en su reporte de IA, o, si no hay reporte, los de su avance. Todas las
@@ -609,6 +620,7 @@ module.exports = {
   guardarReporteIaDeDocumento,
   leerReporteSimilitud,
   guardarReporteSimilitud,
+  borrarReporteSimilitud,
   leerVoz,
   guardarVoz,
   leerHumanizadosDeCapitulos,

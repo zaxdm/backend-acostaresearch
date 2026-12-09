@@ -58,6 +58,9 @@ const INSTRUCCIONES_DEL_SERVIDOR = [
   'Cuando el usuario hable de su tesis o su trabajo, de una fase o capítulo, de «el método» o de ' +
     'seguir por donde iba, llama primero a "continuar" (o a "redactar" si nombra una fase concreta) en ' +
     'vez de contestar por tu cuenta.',
+  'Lo mismo si va a SUSTENTAR: si habla de su sustentación, del jurado o de las diapositivas o la ' +
+    'PPT de su trabajo, llama a "redactar" con capitulo "sustentacion" antes de pedirle que adjunte ' +
+    'nada: su trabajo ya está guardado en el proyecto.',
   '',
   REGLAS_DE_CONVERSACION,
 ].join('\n');

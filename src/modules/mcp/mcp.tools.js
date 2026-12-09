@@ -373,6 +373,22 @@ const REGLAS_DEL_ROJO =
   'también se reescribe entero. Los párrafos sin nada de rojo NO se tocan. Lo amarillo, escrito por el ' +
   'tesista, tampoco se toca. Manda cada párrafo nuevo completo. Las reglas de abajo valen igual.';
 
+/**
+ * La pregunta «¿Trabajo con ese Word?» sale una sola vez por documento. Se
+ * recuerda en memoria unas horas: si el servidor se reinicia, a lo sumo se
+ * pregunta otra vez. Quien contestó que no, sube otro Word y no vuelve aquí.
+ */
+const PREGUNTADOS = new Map();
+const PREGUNTA_VALE_MS = 6 * 60 * 60 * 1000;
+function yaSePregunto(userId, productCode, nombre) {
+  const clave = `${userId}|${productCode}|${nombre ?? ''}`;
+  const ahora = Date.now();
+  for (const [k, t] of PREGUNTADOS) if (ahora - t > PREGUNTA_VALE_MS) PREGUNTADOS.delete(k);
+  if (PREGUNTADOS.has(clave)) return true;
+  PREGUNTADOS.set(clave, ahora);
+  return false;
+}
+
 /** «16 de septiembre de 2026», para que el tesista reconozca qué versión subió. */
 const fechaCorta = (iso) =>
   iso
@@ -1611,7 +1627,9 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         // Un Word de otro tema SÍ se humaniza (6-dic-2026); solo se avisa de que no va a las fases.
         const avisoOtroTema = enWord ? await avisoDeDocumentoDeOtroTema() : '';
         // Primero la pregunta, sola: pegada a los párrafos llegaba tarde y junto a otra (7-dic-2026).
-        if (avisoOtroTema && !otroDocumento) {
+        // Y UNA sola vez por Word: ChatGPT volvía a llamar sin "otroDocumento", recibía la misma
+        // pregunta y le decía a la tesista que el servidor lo tenía bloqueado (9-dic-2026).
+        if (avisoOtroTema && !otroDocumento && !yaSePregunto(userId, productCode, enWord.nombre)) {
           return texto(
             avisoOtroTema +
               'ANTES DE TRABAJAR, pregúntale solo esto, con opciones para tocar: «El Word que subiste ' +

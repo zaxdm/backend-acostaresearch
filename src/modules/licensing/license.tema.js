@@ -363,10 +363,11 @@ function avisoDeDocumentoAparte({ proyecto, textoDocumento, nombre, obra }) {
   if (!guardado || !String(textoDocumento ?? '').trim()) return null;
   if (documentoEsDelTema(guardado, textoDocumento).mismo) return null;
   return (
-    `«${citar(nombre, 80)}» NO es de ${obra} («${citar(guardado)}»). Se puede HUMANIZAR o BAJARLE LA ` +
-    'SIMILITUD igual: eso sirve para cualquier documento. Pero NO lo uses para las fases del método ni ' +
-    'guardes nada de él con "guardar_capitulo", y NO cambies el tema guardado por el suyo. Si te pide ' +
-    `trabajar en él una fase del método (marco teórico, resultados…), dile con respeto que el método es para ${obra}.`
+    `«${citar(nombre, 80)}» es otro documento, distinto de ${obra} («${citar(guardado)}»). NO hay ningún ` +
+    'bloqueo: humanizarlo o bajarle la similitud está permitido con cualquier documento, y se guarda con ' +
+    '"humanizar_mi_documento" como siempre, sin tocar su proyecto. Solo dos cosas no se hacen con él: usarlo ' +
+    'en las fases del método (no guardes nada de él con "guardar_capitulo") y cambiar el tema guardado por el ' +
+    `suyo. Si te pide una fase del método sobre este documento, dile con respeto que el método es para ${obra}.`
   );
 }
 

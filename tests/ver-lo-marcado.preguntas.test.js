@@ -77,6 +77,16 @@ test('con un Word de otro tema, primero pregunta y no da ningún párrafo', asyn
   assert.doesNotMatch(t, /¶5/);
 });
 
+test('la pregunta sale una sola vez: si vuelve a llamar sin "otroDocumento", da los párrafos', async () => {
+  otroTema = true;
+  enWord = { ...WORD_MARCADO, nombre: 'pension65-otro.docx' };
+  const primera = salida(await verLoMarcado({ reporte: 'similitud' }));
+  assert.match(primera, /¿Trabajo con ese Word\?/);
+  const segunda = salida(await verLoMarcado({ reporte: 'similitud' }));
+  assert.match(segunda, /¶5 \(40 % coincide\)/);
+  assert.doesNotMatch(segunda, /¿Trabajo con ese Word\?/);
+});
+
 test('cuando ya dijo que sí, da los párrafos', async () => {
   otroTema = true;
   enWord = WORD_MARCADO;

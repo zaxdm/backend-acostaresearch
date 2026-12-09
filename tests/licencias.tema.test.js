@@ -303,8 +303,9 @@ test('el Word de otro tema se humaniza, con aviso de que no va a las fases', asy
   documentoSubido = { nombre: 'tesis-pepe.docx', texto: 'Inventario, ferretería, método ABC, rentabilidad.' };
   servidor();
   const texto = await llamar('ver_mi_documento', {});
-  assert.match(texto, /NO es de su tesis/);
-  assert.match(texto, /HUMANIZAR/);
+  assert.match(texto, /es otro documento, distinto de su tesis/);
+  assert.match(texto, /NO hay ningún bloqueo/);
+  assert.match(texto, /humanizar_mi_documento/);
   assert.match(texto, /Documento: «tesis-pepe.docx»/);
   assert.equal(alertas.length, 0);
 });

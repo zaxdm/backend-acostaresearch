@@ -40,7 +40,9 @@ test('el mensaje dice que la URL ya no vale y cómo seguir', () => {
 
 test('una URL que no es de ninguna licencia recibe ese mensaje, sin tocar la base', async () => {
   const { status, cuerpo } = await llamar('esto-no-es-una-licencia');
-  assert.equal(status, 401);
+  // 403 y no 401: con 401, claude.ai pide iniciar sesión (OAuth) y deja el
+  // conector bloqueado aunque después se pegue la URL buena.
+  assert.equal(status, 403);
   assert.equal(cuerpo.error.code, -32001);
   assert.equal(cuerpo.error.message, URL_QUE_YA_NO_VALE);
 });

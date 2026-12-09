@@ -36,13 +36,22 @@ function errorJsonRpc(res, status, code, message) {
 }
 
 /**
+ * Una URL que no vale se responde con 403, nunca con 401. Para un cliente MCP,
+ * 401 significa «inicia sesión con OAuth»: claude.ai enseñaba la tarjeta
+ * «Autorización requerida» y dejaba el conector marcado así aun después de pegar
+ * la URL nueva (9-dic-2026), sin volver a llamar al servidor. Con 403 el
+ * asistente lee el mensaje y se lo dice al usuario.
+ */
+const NO_VALE = 403;
+
+/**
  * Lo que seguro no es una licencia se rechaza aquí, sin consulta. Va delante del
  * límite por licencia para que cada URL inventada no estrene su propio contador.
  */
 function descartarSinBase(req, res, next) {
   const { token } = req.params;
   if (!filtro.pareceLicencia(token) || filtro.esDesconocida(token)) {
-    return errorJsonRpc(res, 401, -32001, licenseService.URL_QUE_YA_NO_VALE);
+    return errorJsonRpc(res, NO_VALE, -32001, licenseService.URL_QUE_YA_NO_VALE);
   }
   return next();
 }
@@ -54,8 +63,8 @@ router.post('/:token', mcpFallosLimiter, descartarSinBase, mcpLimiter, async (re
     licencia = await licenseService.authenticate(req.params.token);
   } catch (error) {
     if (error.code === ERROR_CODES.LICENSE_INVALID) filtro.recordarDesconocida(req.params.token);
-    // 401/403 es lo que espera un cliente MCP cuando la credencial no sirve.
-    return errorJsonRpc(res, error.statusCode ?? 401, -32001, error.message);
+    // Siempre 403: un 401 haría que el cliente pida OAuth (ver NO_VALE).
+    return errorJsonRpc(res, NO_VALE, -32001, error.message);
   }
 
   const transport = new NodeStreamableHTTPServerTransport({

@@ -42,7 +42,7 @@ function errorJsonRpc(res, status, code, message) {
 function descartarSinBase(req, res, next) {
   const { token } = req.params;
   if (!filtro.pareceLicencia(token) || filtro.esDesconocida(token)) {
-    return errorJsonRpc(res, 401, -32001, 'Esta licencia no existe.');
+    return errorJsonRpc(res, 401, -32001, licenseService.URL_QUE_YA_NO_VALE);
   }
   return next();
 }

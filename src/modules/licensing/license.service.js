@@ -44,6 +44,16 @@ const LARGO_GRUPO = 4;
 /** Días de histórico que mira el detector. */
 const VENTANA_ANALISIS_DIAS = 30;
 
+/**
+ * Lo que oye quien llama al conector con una URL que no está en la base. Casi
+ * siempre es una URL que ya se reemplazó al generar otra en el panel: la nueva
+ * anula la anterior en el acto, y el conector sigue llamando con la vieja.
+ */
+const URL_QUE_YA_NO_VALE =
+  'Esta URL del conector ya no vale: se generó una nueva o está mal copiada. ' +
+  'Pega la última URL que generaste en tu panel de acostaresearch.com; si no la tienes, ' +
+  'genera una nueva allí y pégala en todos los sitios donde uses el conector (Claude, ChatGPT…).';
+
 function generarCodigo() {
   const grupos = [];
   for (let g = 0; g < GRUPOS; g += 1) {
@@ -1315,7 +1325,7 @@ const licenseService = {
     const licencia = await licenseRepository.findByTokenHash(hashToken(token));
 
     if (!licencia) {
-      throw new AppError('Esta licencia no existe.', {
+      throw new AppError(URL_QUE_YA_NO_VALE, {
         statusCode: 401,
         code: ERROR_CODES.LICENSE_INVALID,
       });
@@ -1959,3 +1969,4 @@ module.exports.pagoDelCodigo = pagoDelCodigo;
 // tienen que montar la URL y leer el plan exactamente igual que aquí.
 module.exports.urlDelConector = urlDelConector;
 module.exports.contratoDelProducto = contratoDelProducto;
+module.exports.URL_QUE_YA_NO_VALE = URL_QUE_YA_NO_VALE;

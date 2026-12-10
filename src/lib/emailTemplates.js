@@ -1098,7 +1098,7 @@ function huellaReady({ firstName, planName, topeDiario, expiresAt, via, renovada
 
 /** Al cliente: su plan de Huella vence en unos días (10-dic-2026). Sale una vez por fecha. */
 function huellaPorVencer({ firstName, topeDiario, expiresAt }) {
-  const enlace = `${appUrl()}/planes?plan=HUELLA_20`;
+  const enlace = `${appUrl()}/huella/pagar`;
   const vence = fecha(expiresAt);
   const titulo = 'Tu plan de Huella IA vence pronto';
 

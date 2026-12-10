@@ -321,8 +321,10 @@ function avisosDeConjunto(entradas) {
     const comunes = [...dB].filter((d) => dA.has(d));
     if (comunes.length > 0) {
       avisos.push(
-        `¶${idA} y ¶${idB} repiten ${comunes.map((d) => `«${d}»`).join(', ')}: el dato va una vez; el segundo ` +
-          'párrafo dice lo que significa, sin volver a darlo',
+        // La cifra no se puede quitar (comprobarReescritura la exige): ChatGPT lo dijo así al tesista,
+        // 10-dic-2026. Lo que sí se puede es no dedicarle una oración aparte que solo la repite.
+        `¶${idA} y ¶${idB} repiten ${comunes.map((d) => `«${d}»`).join(', ')}: la cifra se queda, pero en ¶${idB} ` +
+          'va dentro de la oración que compara o interpreta, no en una oración aparte que solo la repite',
       );
     }
   }

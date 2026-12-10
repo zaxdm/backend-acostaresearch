@@ -460,6 +460,23 @@ const schema = z.object({
     .enum(['true', 'false'])
     .default('true')
     .transform((valor) => valor === 'true'),
+  // Anuncio mensual del Método a quien se registró, entró alguna vez y nunca
+  // compró. APAGADO por defecto: se enciende tras mirar `npm run avisos:anuncios -- --ver`.
+  // Ver `modules/avisos/anuncios.service.js`.
+  ANUNCIOS_METODO_ACTIVOS: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((valor) => valor === 'true'),
+  // Cuántos anuncios salen como mucho en una pasada (Brevo y la reputación del remitente).
+  ANUNCIOS_METODO_MAX_DIA: z.coerce.number().int().nonnegative().default(40),
+  // Cuántos recibe una persona en total, uno al mes.
+  ANUNCIOS_METODO_TOPE: z.coerce.number().int().nonnegative().default(12),
+  // El plan cuyo precio se enseña tachado en la oferta.
+  ANUNCIO_PLAN_CODE: z.string().default('METODO_DE_TESIS_HUMANIZADOR'),
+  // La oferta de cada tercer correo: precio en soles y enlace de la oferta de
+  // Hotmart (`pay.hotmart.com/...?off=...`). Sin enlace, el botón lleva a WhatsApp.
+  ANUNCIO_OFERTA_PRECIO: z.coerce.number().positive().default(110),
+  ANUNCIO_OFERTA_URL: vacioComoAusente(z.string().url()),
   // Días extra por invitar a otro tesista que compra, y para el invitado. 0 =
   // no se regala nada a ese lado. Ver `modules/referidos`.
   REFERIDO_DIAS_INVITADOR: z.coerce.number().int().nonnegative().default(15),

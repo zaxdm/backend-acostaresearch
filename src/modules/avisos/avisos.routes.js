@@ -33,7 +33,7 @@ const bajaSchema = z.object({
 const HECHO = (titulo) =>
   pagina(
     titulo,
-    '<p style="font-size:15px;line-height:1.6">Ya no te mandaremos recordatorios de avance. Si cambias de idea, puedes volver a activarlos desde tu perfil, en «Ayuda».</p>',
+    '<p style="font-size:15px;line-height:1.6">Ya no te mandaremos recordatorios de avance ni novedades del Método. Si cambias de idea, puedes volver a activarlos desde tu perfil, en «Ayuda».</p>',
   );
 
 function pagina(titulo, cuerpo) {
@@ -67,7 +67,7 @@ router.get(
     return res.send(
       pagina(
         '¿Dejar de recibir recordatorios?',
-        `<p style="font-size:15px;line-height:1.6">Son los correos que te avisan si llevas días sin avanzar, si te falta el formato o si tu acceso está por terminar. Los de tus compras te seguirán llegando.</p>
+        `<p style="font-size:15px;line-height:1.6">Son los correos que te avisan si llevas días sin avanzar, si te falta el formato o si tu acceso está por terminar, y las novedades del Método. Los de tus compras te seguirán llegando.</p>
 <p><a href="${accion}" rel="nofollow" style="display:inline-block;padding:11px 20px;background:#1a56db;color:#fff;border-radius:9px;font-size:15px;font-weight:600;text-decoration:none">Sí, desactivarlos</a></p>`,
       ),
     );

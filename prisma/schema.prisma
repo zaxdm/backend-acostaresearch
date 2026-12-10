@@ -347,6 +347,9 @@ enum AvisoAvanceTipo {
   FALTA_FORMATO
   /// Su acceso termina en pocos días (el aviso corto; el de 15 días es otro).
   VENCE_PRONTO
+  /// Anuncio mensual del Método a quien se registró y nunca compró. La clave es
+  /// el número del correo (1, 2, 3…). Ver `modules/avisos/anuncios.service.js`.
+  ANUNCIO_METODO
 }
 
 /// Un correo de avance ya enviado. Existe para no mandar el mismo dos veces.

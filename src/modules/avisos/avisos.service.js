@@ -8,6 +8,7 @@ const { sendMail } = require('../../lib/mailer');
 const { perfilDe, tieneFases } = require('../productos/producto.perfil');
 const plantillas = require('./avisos.plantillas');
 const referidosService = require('../referidos/referidos.service');
+const anunciosService = require('./anuncios.service');
 
 /**
  * Correos según el avance del tesista. Una pasada al día.
@@ -361,7 +362,13 @@ const avisosService = {
     estado.ultimoDia = hoy;
 
     await referidosService.aplicarPendientes();
-    return this.enviarDelDia({ ahora });
+    const resultado = await this.enviarDelDia({ ahora });
+    // El anuncio mensual a quien nunca compró: aparte, para que si falla no
+    // tumbe los avisos de avance de hoy. Ver `anuncios.service.js`.
+    await anunciosService
+      .enviarDelDia({ ahora })
+      .catch((error) => logger.error({ err: error }, 'La pasada de anuncios del Método falló'));
+    return resultado;
   },
 
   /** Desde el enlace del correo. Devuelve false si la firma no vale. */
@@ -398,4 +405,5 @@ module.exports.avisosDe = avisosDe;
 module.exports.elMasImportante = elMasImportante;
 module.exports.firmaDeBaja = firmaDeBaja;
 module.exports.firmaValida = firmaValida;
+module.exports.enlaceDeBaja = enlaceDeBaja;
 module.exports.REGLAS = REGLAS;

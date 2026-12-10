@@ -327,6 +327,15 @@ const REGLAS_DE_HUMANIZAR = [
     'el dato de su objetivo; las recomendaciones sin copiar las conclusiones (quién, qué, dónde); un ' +
     'concepto de la problemática unido al caso, no como definición de manual. Nunca añadas ejemplos que el ' +
     'autor no puso.',
+  'METODOLOGÍA (diseño, población y muestra, instrumento, procesamiento, ética): es lo que Turnitin sigue ' +
+    'contando como IA aunque lo demás salga limpio (de «*%» a 0 % al cambiarla, 10-dic-2026). No la escribas ' +
+    'definiendo («La investigación fue aplicada porque…», «Se adoptó un enfoque cuantitativo, pues…»): ' +
+    'después del rótulo, cuenta lo que se hizo en ESTE caso, con los nombres, el lugar y las cifras que ya trae ' +
+    'el documento, y deja el término técnico al final o entre paréntesis («En la ferretería no se cambió nada; ' +
+    'solo se midió, una vez, lo que ya pasaba (diseño no experimental, transversal y correlacional)»). Nada de ' +
+    '«las respuestas se codificaron y se ingresaron en una base de datos», «se calcularon frecuencias y ' +
+    'porcentajes», «se protegió la confidencialidad»: di para qué sirvió cada paso en este estudio. Oraciones ' +
+    'largas encadenadas con «ya que», «así que», «para que». No inventes datos que no estén en el documento.',
   'ENTRE BLOQUES: anota con qué palabras abriste cada párrafo y qué enlaces usaste; en el bloque siguiente ' +
     'no repitas esa apertura ni pongas el mismo enlace en más de dos o tres párrafos del documento. Antes ' +
     'del Word, repaso de conjunto: lo que aún se repita en todo el documento (la misma apertura en tres o ' +
@@ -337,7 +346,7 @@ const REGLAS_DE_HUMANIZAR = [
   'RITMO: relee el bloque entero antes de guardarlo, aunque no lo enseñes. Si eligió guardar seguido, ' +
     'no pidas más aprobaciones: una línea por bloque («Bloque 3: 10 párrafos guardados, quedan 24»), con ' +
     'las cifras reales del servidor. Los no guardados vuelven a salir. Rehaz lo rechazado o con aviso de ' +
-    'oraciones idénticas o de vocabulario, y cambia las muletillas que te señale. Al terminar, comprueba ' +
+    'oraciones idénticas, de vocabulario o de metodología de manual, y cambia las muletillas que te señale. Al terminar, comprueba ' +
     'rótulos, cifras y claves, y da "enlace_del_word" y un informe breve. No prometas ningún porcentaje.',
 ].join(N);
 
@@ -360,15 +369,6 @@ const REGLAS_PARA_CHATGPT = [
   '· Nada de arranques de manual de metodología, dos en un párrafo se rechazan: «Para recopilar los datos ' +
     'se utilizó…», «Respecto a…», «En cuanto a…», «Una vez recogidas…», «Asimismo», «Debido a que». Empieza ' +
     'por quién o qué hizo algo («Tres expertos revisaron…»).',
-  '· METODOLOGÍA (diseño, población y muestra, instrumento, procesamiento, ética): es lo que Turnitin ' +
-    'sigue contando como IA aunque lo demás salga limpio. No la escribas definiendo («La investigación fue ' +
-    'aplicada porque…», «Se adoptó un enfoque cuantitativo, pues…»): cuenta lo que se hizo en ESTE caso, con ' +
-    'los nombres, el lugar y las cifras que ya trae el documento, y deja el término técnico al final o entre ' +
-    'paréntesis («En la ferretería no se cambió nada; solo se midió, una vez, lo que ya pasaba (diseño no ' +
-    'experimental, transversal y correlacional)»). Nada de «las respuestas se codificaron y se ingresaron en ' +
-    'una base de datos», «se calcularon frecuencias y porcentajes», «se protegió la confidencialidad»: di para ' +
-    'qué sirvió cada paso en este estudio. Oraciones largas encadenadas con «ya que», «así que», «para que». ' +
-    'No inventes datos que no estén en el documento.',
   '· Un párrafo YA HUMANIZADO sin aviso no se vuelve a pulir (se rechaza): otra pasada sobre texto limpio ' +
     'sube la IA. Solo se rehace lo que salió con aviso o lo que el tesista resaltó en rojo.',
   '· Mismo largo que el original: no resumas ni quites detalles (rechazo si queda un 25 % más corto).',

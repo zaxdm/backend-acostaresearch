@@ -51,6 +51,13 @@ const licenseSelect = {
   expiresAt: true,
   // Si es el conector de AcostaIA atado a una licencia comprada (7-nov-2026).
   acostaiaDeId: true,
+  // Tesis en pareja (10-dic-2026): en la del titular, si puede añadir compañero
+  // y a quién; en la del compañero, de qué licencia cuelga y de quién es.
+  pareja: true,
+  parejaCorreo: true,
+  parejaCambios: true,
+  parejaDeId: true,
+  parejaUserId: true,
   createdAt: true,
 };
 
@@ -218,10 +225,12 @@ const licenseRepository = {
     });
   },
 
-  extend(id, { expiresAt, topes }, cliente = prisma) {
+  extend(id, { expiresAt, topes, pareja = false }, cliente = prisma) {
     return cliente.license.update({
       where: { id },
-      data: { expiresAt, status: 'ACTIVE', ...topes },
+      // `pareja` solo se enciende: renovar con un plan individual no le quita
+      // el compañero a quien compró la tesis en pareja.
+      data: { expiresAt, status: 'ACTIVE', ...topes, ...(pareja && { pareja: true }) },
       select: licenseSelect,
     });
   },
@@ -288,6 +297,8 @@ const licenseRepository = {
       select: {
         ...licenseSelect,
         userId: true,
+        // Tesis en pareja: la cuenta del compañero también tiene que seguir en pie.
+        companero: { select: { status: true } },
         user: {
           select: {
             id: true,
@@ -313,7 +324,7 @@ const licenseRepository = {
   listForUser(userId) {
     return prisma.license.findMany({
       // Sin los conectores de AcostaIA atados a una compra: no son otra compra.
-      where: { userId, acostaiaDeId: null },
+      where: { userId, acostaiaDeId: null, parejaDeId: null },
       select: {
         ...licenseSelect,
         counter: {
@@ -330,9 +341,22 @@ const licenseRepository = {
     });
   },
 
-  /** Licencia del usuario indicado: impide tocar la de otro por su id. */
+  /**
+   * Licencia del usuario indicado: impide tocar la de otro por su id. La del
+   * compañero de una tesis en pareja es del titular, pero la usa el compañero:
+   * es suya para pedir «Nueva URL», y no del titular.
+   */
   findOwned(id, userId) {
-    return prisma.license.findFirst({ where: { id, userId }, select: licenseSelect });
+    return prisma.license.findFirst({
+      where: {
+        id,
+        OR: [
+          { userId, parejaDeId: null },
+          { parejaUserId: userId, parejaDeId: { not: null } },
+        ],
+      },
+      select: licenseSelect,
+    });
   },
 
   /** Sustituye el token. La URL anterior deja de servir en el acto. */
@@ -373,6 +397,8 @@ const licenseRepository = {
             acostaiaId: true,
           },
         },
+        // Tesis en pareja: en la del compañero, quién la usa de verdad.
+        companero: { select: { email: true } },
       },
       orderBy: { createdAt: 'desc' },
       take: limit,

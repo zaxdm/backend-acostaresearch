@@ -22,6 +22,8 @@ const planSelect = {
   // primer mes de IA» y «luego S/99,90 al mes».
   incluyeEpicuro: true,
   renuevaCon: true,
+  // Tesis en pareja (10-dic-2026): segundo plan del mismo producto.
+  pareja: true,
 };
 
 const packSelect = {

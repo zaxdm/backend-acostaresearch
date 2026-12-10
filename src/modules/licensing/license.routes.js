@@ -15,6 +15,8 @@ const {
   revokeSchema,
   changeProductSchema,
   variasTesisSchema,
+  companeroSchema,
+  parejaSchema,
   duracionSchema,
   cambiarCorreoSchema,
   idParamSchema,
@@ -36,6 +38,13 @@ router.post(
   '/mine/:id/rotate',
   validate({ params: idParamSchema }),
   licenseController.rotate,
+);
+// Tesis en pareja (10-dic-2026): el titular añade o cambia a su compañero.
+router.post(
+  '/mine/:id/companero',
+  authLimiter,
+  validate({ params: idParamSchema, body: companeroSchema }),
+  licenseController.anadirCompanero,
 );
 
 // ── Administración ─────────────────────────────────────────────────────────
@@ -103,6 +112,19 @@ router.post(
   '/:id/varias-tesis',
   validate({ params: idParamSchema, body: variasTesisSchema }),
   licenseController.variasTesis,
+);
+
+// Tesis en pareja: encenderla en una licencia (a quien pagó la diferencia) o
+// apagarla, y poner o cambiar al compañero sin gastar el cambio del titular.
+router.post(
+  '/:id/pareja',
+  validate({ params: idParamSchema, body: parejaSchema }),
+  licenseController.pareja,
+);
+router.post(
+  '/:id/companero',
+  validate({ params: idParamSchema, body: companeroSchema }),
+  licenseController.companeroAdmin,
 );
 
 // Cuánto dura el acceso, en días desde el canje. Para los plazos pactados

@@ -16,11 +16,12 @@ const prisma = require('../../lib/prisma');
 const { exigirPais } = require('../../middlewares/panelDePais');
 const { etiquetarCliente } = require('../../shared/utils/paisDelCliente');
 const { visiblePara } = require('../billing/plan.visibilidad');
-const { traeHerramientas } = require('../productos/producto.perfil');
+const { traeHerramientas, esTesisDelMetodo } = require('../productos/producto.perfil');
 const proofStorage = require('../payments/proof.storage');
 const { enlaceTerminado } = require('../trials/trial.plazo');
 const referidosService = require('../referidos/referidos.service');
 const userRepository = require('../users/user.repository');
+const pareja = require('./license.pareja');
 const {
   generateOpaqueToken,
   hashToken,
@@ -78,8 +79,11 @@ function normalizarCodigo(codigo) {
  * comprada, para que el cupo y `estado_licencia` digan lo mismo que en Claude.
  */
 async function conLaComprada(licencia) {
+  // El compañero de una tesis en pareja (10-dic-2026) vale lo que valga la del
+  // titular, igual que el conector de AcostaIA vale lo que la comprada.
+  const dePareja = !licencia.acostaiaDeId && Boolean(licencia.parejaDeId);
   const comprada = await prisma.license.findUnique({
-    where: { id: licencia.acostaiaDeId },
+    where: { id: licencia.acostaiaDeId ?? licencia.parejaDeId },
     select: {
       status: true,
       expiresAt: true,
@@ -94,13 +98,17 @@ async function conLaComprada(licencia) {
   });
   if (!comprada || comprada.status !== 'ACTIVE') {
     throw new AppError(
-      'Tu acceso a este método en acostaresearch.com está desactivado. Escríbenos si crees que es un error.',
+      dePareja
+        ? 'El acceso de la tesis en pareja está desactivado. Escríbenos si crees que es un error.'
+        : 'Tu acceso a este método en acostaresearch.com está desactivado. Escríbenos si crees que es un error.',
       { statusCode: 403, code: ERROR_CODES.LICENSE_REVOKED },
     );
   }
   if (comprada.expiresAt && comprada.expiresAt <= new Date()) {
     throw new AppError(
-      'Tu acceso a este método caducó. Renuévalo en acostaresearch.com y AcostaIA seguirá donde lo dejaste.',
+      dePareja
+        ? 'El acceso de la tesis en pareja caducó. Quien la compró puede renovarlo en acostaresearch.com y los dos seguirán donde lo dejaron.'
+        : 'Tu acceso a este método caducó. Renuévalo en acostaresearch.com y AcostaIA seguirá donde lo dejaste.',
       { statusCode: 403, code: ERROR_CODES.LICENSE_REVOKED },
     );
   }
@@ -112,9 +120,14 @@ async function conLaComprada(licencia) {
 async function claveDelCupo(licenseId) {
   const fila = await prisma.license.findUnique({
     where: { id: licenseId },
-    select: { acostaiaDeId: true },
+    select: { acostaiaDeId: true, parejaDeId: true },
   });
-  return fila?.acostaiaDeId ?? licenseId;
+  return fila?.acostaiaDeId ?? fila?.parejaDeId ?? licenseId;
+}
+
+/** «Método de tesis · en pareja» en «Mis compras», para que se vea qué compró. */
+function enPareja(nombre, esPareja) {
+  return esPareja ? `${nombre} · en pareja` : nombre;
 }
 
 function urlDelConector(token) {
@@ -476,9 +489,19 @@ function codigoInvalido(code = ERROR_CODES.LICENSE_CODE_INVALID) {
  * Ahora manda el plan y solo el plan. La variable de entorno queda como último
  * recurso, para un producto que no tenga plan asociado.
  */
-async function contratoDelProducto(productCode) {
+async function contratoDelProducto(productCode, { pareja = false } = {}) {
+  // Tesis en pareja (10-dic-2026): su plan es un segundo plan del mismo producto,
+  // con sus topes (al doble). Sin él, el del producto, que da los días y topes de
+  // siempre; y el plan de un producto, a secas, es SIEMPRE el que no es de pareja.
+  const delaPareja = pareja
+    ? await prisma.plan.findFirst({
+        where: { kind: 'LICENSE', productCode, pareja: true },
+        orderBy: { active: 'desc' },
+        select: { id: true },
+      })
+    : null;
   const plan = await prisma.plan.findFirst({
-    where: { kind: 'LICENSE', productCode, active: true },
+    where: delaPareja ? { id: delaPareja.id } : { kind: 'LICENSE', productCode, active: true, pareja: false },
     select: {
       id: true,
       name: true,
@@ -670,7 +693,7 @@ async function quienesYaLoTienen({ producto, correos, esRenovacion }) {
           where: {
             productCode: producto,
             status: { not: 'REVOKED' },
-            acostaiaDeId: null,
+            acostaiaDeId: null, parejaDeId: null,
             user: { email: { in: correos } },
           },
           select: { expiresAt: true, user: { select: { email: true } } },
@@ -957,11 +980,20 @@ const licenseService = {
     // El administrador confirma que es una renovación: el canje alargará el
     // acceso que ya tiene (ver `redeemCode`), así que la licencia no estorba.
     esRenovacion = false,
+    // Tesis en pareja (10-dic-2026): el canje deja añadir un compañero. Solo en
+    // un método de tesis; el esquema y aquí lo comprueban.
+    pareja = false,
   }) {
     const producto = productCode ?? env.LICENSE_PRODUCT_CODE;
+    if (pareja && !esTesisDelMetodo(producto)) {
+      throw new ValidationError(
+        [{ field: 'body.pareja', message: 'La tesis en pareja es solo para el método de tesis.' }],
+        'La tesis en pareja es solo para el método de tesis.',
+      );
+    }
     // Se lee siempre, no solo cuando hay que mandar correo: de aquí sale el
     // precio con el que se apunta el cobro.
-    const contrato = await contratoDelProducto(producto);
+    const contrato = await contratoDelProducto(producto, { pareja });
 
     // ¿Lo que se vende es una membresía de «Preparar documento»? Entonces el
     // precio y el nombre salen de SU plan: `contratoDelProducto` solo mira los
@@ -1043,6 +1075,7 @@ const licenseService = {
           amountCents: cobrado,
           durationDays: durationDays ?? null,
           pais,
+          pareja: Boolean(pareja),
         });
       }
 
@@ -1148,7 +1181,7 @@ const licenseService = {
    */
   async vistaDelCodigo(code) {
     const registro = await buscarCanjeable(code);
-    const contrato = await contratoDelProducto(registro.productCode);
+    const contrato = await contratoDelProducto(registro.productCode, { pareja: registro.pareja });
     const membresia = contrato.planId ? null : await planDeMembresia(registro.productCode);
 
     return {
@@ -1169,9 +1202,24 @@ const licenseService = {
   async redeemCode({ userId, code }) {
     const registro = await buscarCanjeable(code);
 
+    // ¿Ya tiene este producto? Se mira antes que el contrato porque una tesis en
+    // pareja (10-dic-2026) se renueva con los topes de pareja aunque el código
+    // sea individual: su compañero sigue ahí. El porqué de renovar, más abajo.
+    const vigente = await prisma.license.findFirst({
+      where: {
+        userId,
+        productCode: registro.productCode,
+        status: { not: 'REVOKED' },
+        acostaiaDeId: null, parejaDeId: null,
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, expiresAt: true, pareja: true },
+    });
+    const pareja = Boolean(registro.pareja || vigente?.pareja);
+
     // Duración y topes salen del plan del producto, igual que en una compra,
     // salvo que la venta pactara otro plazo: entonces manda el del código.
-    const delPlan = await contratoDelProducto(registro.productCode);
+    const delPlan = await contratoDelProducto(registro.productCode, { pareja });
     const contrato = registro.durationDays
       ? { ...delPlan, durationDays: registro.durationDays }
       : delPlan;
@@ -1206,17 +1254,7 @@ const licenseService = {
     // Una revocada no cuenta: canjear no deshace una revocación por uso
     // compartido. En ese caso se emite una limpia, como hasta ahora.
     // Sin el conector de AcostaIA atado a una compra: renovar es de la comprada.
-    const vigente = await prisma.license.findFirst({
-      where: {
-        userId,
-        productCode: registro.productCode,
-        status: { not: 'REVOKED' },
-        acostaiaDeId: null,
-      },
-      orderBy: { createdAt: 'desc' },
-      select: { id: true, expiresAt: true },
-    });
-
+    // (`vigente` se buscó arriba.)
     if (vigente) {
       // Desde su caducidad si aún no llegó, y desde hoy si ya pasó. Una licencia
       // sin caducidad se queda sin ella: canjear no puede empeorar lo que tenía.
@@ -1230,7 +1268,7 @@ const licenseService = {
         userId,
         pago,
         entregar: async (tx) => ({
-          fila: await licenseRepository.extend(vigente.id, { expiresAt, topes: contrato.topes }, tx),
+          fila: await licenseRepository.extend(vigente.id, { expiresAt, topes: contrato.topes, pareja }, tx),
           enlace: { licenseId: vigente.id },
         }),
       });
@@ -1271,6 +1309,7 @@ const licenseService = {
         expiresAt:
           contrato.durationDays > 0 ? addDays(new Date(), contrato.durationDays) : null,
         ...contrato.topes,
+        pareja,
       },
     });
 
@@ -1314,11 +1353,7 @@ const licenseService = {
    * eso se encarga la transacción del cobro, para que la licencia y el pago se
    * confirmen juntos o no se confirme ninguno.
    */
-  async prepareForPurchase({ userId, productCode }) {
-    // La duración ya NO llega por parámetro: la decide el plan, para que compra
-    // y canje no puedan discrepar nunca.
-    const { durationDays, topes } = await contratoDelProducto(productCode);
-
+  async prepareForPurchase({ userId, productCode, pareja: compraPareja = false }) {
     // ¿Está renovando? Si ya tiene una licencia de este mismo grupo y no está
     // revocada, se le alarga esa en vez de emitirle otra. Emitir una nueva le
     // dejaría dos conectores en Claude —uno de ellos muerto— y le obligaría a
@@ -1329,10 +1364,16 @@ const licenseService = {
     // como está, con su motivo.
     // Sin el conector de AcostaIA atado a una compra: renovar es de la comprada.
     const vigente = await prisma.license.findFirst({
-      where: { userId, productCode, status: { not: 'REVOKED' }, acostaiaDeId: null },
+      where: { userId, productCode, status: { not: 'REVOKED' }, acostaiaDeId: null, parejaDeId: null },
       orderBy: { createdAt: 'desc' },
-      select: { id: true, expiresAt: true },
+      select: { id: true, expiresAt: true, pareja: true },
     });
+
+    // La duración ya NO llega por parámetro: la decide el plan, para que compra
+    // y canje no puedan discrepar nunca. Tesis en pareja (10-dic-2026): con los
+    // topes de pareja si compra la de pareja o si ya la tenía.
+    const pareja = Boolean(compraPareja || vigente?.pareja);
+    const { durationDays, topes } = await contratoDelProducto(productCode, { pareja });
 
     if (vigente) {
       // Se cuenta desde la caducidad actual si aún no ha llegado, y desde hoy
@@ -1347,6 +1388,7 @@ const licenseService = {
           licenseId: vigente.id,
           expiresAt: sinCaducidad || durationDays === 0 ? null : addDays(desde, durationDays),
           topes,
+          pareja,
         },
       };
     }
@@ -1361,6 +1403,7 @@ const licenseService = {
         tokenHint: token.slice(0, 8),
         expiresAt: durationDays > 0 ? addDays(new Date(), durationDays) : null,
         ...topes,
+        pareja,
       },
       connectorUrl: urlDelConector(token),
     };
@@ -1409,6 +1452,13 @@ const licenseService = {
       });
     }
 
+    if (licencia.parejaDeId && licencia.companero?.status !== 'ACTIVE') {
+      throw new AppError('La cuenta asociada a esta licencia no está activa.', {
+        statusCode: 403,
+        code: ERROR_CODES.LICENSE_REVOKED,
+      });
+    }
+
     // Conector de prueba con el enlace apagado o pasado de su hora de fin. Se
     // mira aquí, en cada llamada, y no revocando las licencias una a una: así
     // el administrador corta a los treinta de golpe, y si vuelve a encender el
@@ -1422,7 +1472,7 @@ const licenseService = {
       );
     }
 
-    if (licencia.acostaiaDeId) return conLaComprada(licencia);
+    if (licencia.acostaiaDeId || licencia.parejaDeId) return conLaComprada(licencia);
 
     return licencia;
   },
@@ -1642,7 +1692,14 @@ const licenseService = {
    * lleva consumido hoy, para que el panel no muestre un número caducado.
    */
   async listForUser(userId) {
+    // Tesis en pareja (10-dic-2026): si alguien lo invitó antes de que tuviera
+    // cuenta, su acceso se crea ahora. Un fallo aquí no le deja sin su panel.
+    await pareja.reclamarPendientes(userId).catch((error) => {
+      logger.error({ err: error, userId }, 'No se pudieron crear los accesos de tesis en pareja pendientes');
+    });
     const licencias = await licenseRepository.listForUser(userId);
+    // Y las tesis en pareja de otro en las que es el compañero.
+    const comoCompanero = await pareja.accesosComoCompanero(userId);
     const dia = limites.selloDia();
     const mes = limites.selloMes();
 
@@ -1653,7 +1710,11 @@ const licenseService = {
     // dueño ve «METODO_DE_TESIS_HUMANIZADOR» donde debería leer el nombre que él
     // mismo le puso al producto.
     const planes = await prisma.plan.findMany({
-      where: { kind: 'LICENSE', productCode: { in: licencias.map((l) => l.productCode) } },
+      where: {
+        kind: 'LICENSE',
+        productCode: { in: [...licencias, ...comoCompanero].map((l) => l.productCode) },
+        pareja: false,
+      },
       select: { productCode: true, name: true, active: true },
     });
 
@@ -1668,10 +1729,15 @@ const licenseService = {
       if (plan.active) seVende.add(plan.productCode);
     }
 
-    return licencias.map(({ counter, ...licencia }) => ({
+    const propias = await Promise.all(licencias.map(async ({ counter, ...licencia }) => ({
       ...licencia,
+      /**
+       * Tesis en pareja: su compañero (o a quién invitó) y si aún puede
+       * cambiarlo. Nulo si la licencia no es de pareja.
+       */
+      parejaEstado: licencia.pareja ? await pareja.estadoDeLaPareja(licencia.id) : null,
       /** El nombre de venta. Si ningún plan lo nombra, el código: feo pero cierto. */
-      productName: nombreDe.get(licencia.productCode) ?? licencia.productCode,
+      productName: enPareja(nombreDe.get(licencia.productCode) ?? licencia.productCode, licencia.pareja),
       /**
        * El producto ya no se vende.
        *
@@ -1695,7 +1761,52 @@ const licenseService = {
         callsMonth: counter?.monthStamp === mes ? counter.callsMonth : 0,
         costCentsMonth: counter?.monthStamp === mes ? counter.costCentsMonth : 0,
       },
-    }));
+    })));
+
+    // Las de compañero: su propia URL, con el estado, la caducidad, los topes
+    // y el cupo de la del titular.
+    const ajenas = comoCompanero.map(({ parejaDe, user, ...licencia }) => {
+      const contador = parejaDe?.counter;
+      return {
+        ...licencia,
+        status: licencia.status === 'ACTIVE' ? (parejaDe?.status ?? 'REVOKED') : licencia.status,
+        expiresAt: parejaDe?.expiresAt ?? null,
+        callsPerDay: parejaDe?.callsPerDay ?? 0,
+        callsPerMonth: parejaDe?.callsPerMonth ?? 0,
+        costCentsPerMonth: parejaDe?.costCentsPerMonth ?? 0,
+        callsLimitTotal: parejaDe?.callsLimitTotal ?? 0,
+        costCentsLimitTotal: parejaDe?.costCentsLimitTotal ?? 0,
+        variasTesis: false,
+        pareja: false,
+        parejaEstado: null,
+        /** Es compañero de esta tesis: la compró `titular`. */
+        comoCompanero: true,
+        titular: {
+          email: user?.email ?? null,
+          nombre: [user?.firstName, user?.lastName].filter(Boolean).join(' ').trim() || user?.email || '',
+        },
+        productName: enPareja(nombreDe.get(licencia.productCode) ?? licencia.productCode, true),
+        retirado: !seVende.has(licencia.productCode),
+        herramientas: traeHerramientas(licencia.productCode),
+        usage: {
+          callsToday: contador?.dayStamp === dia ? contador.callsToday : 0,
+          callsMonth: contador?.monthStamp === mes ? contador.callsMonth : 0,
+          costCentsMonth: contador?.monthStamp === mes ? contador.costCentsMonth : 0,
+        },
+      };
+    });
+
+    return [...propias, ...ajenas];
+  },
+
+  /** El titular añade o cambia a su compañero de la tesis en pareja. */
+  anadirCompanero({ licenseId, userId, email, esAdmin = false }) {
+    return pareja.anadirCompanero({ licenseId, userId, email, esAdmin });
+  },
+
+  /** Administrador: enciende o apaga la tesis en pareja de una licencia. */
+  setPareja({ id, activar }) {
+    return pareja.setPareja({ id, activar });
   },
 
   /**
@@ -1860,8 +1971,17 @@ const licenseService = {
       select: { acostaiaId: true },
     });
 
+    // Tesis en pareja: en la del titular, su compañero; en la del compañero, su cuenta.
+    const companero = licencia.parejaUserId
+      ? await prisma.user.findUnique({ where: { id: licencia.parejaUserId }, select: { email: true } })
+      : null;
+
     return {
-      license: licencia,
+      license: {
+        ...licencia,
+        parejaEstado: licencia.pareja ? await pareja.estadoDeLaPareja(id) : null,
+        companeroEmail: companero?.email ?? null,
+      },
       diagnostico: analizar(usos, {
         variasTesis: licencia.variasTesis,
         deAcostaIA: Boolean(titular?.acostaiaId || licencia.acostaiaDeId),

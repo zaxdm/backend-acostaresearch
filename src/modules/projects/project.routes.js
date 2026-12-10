@@ -9,6 +9,7 @@ const { ForbiddenError, NotFoundError, ValidationError } = require('../../shared
 const { ROLES } = require('../../config/constants');
 const { mensajeEnlaceNoVale } = require('../../shared/utils/enlaceNoVale');
 const licenseService = require('../licensing/license.service');
+const parejaService = require('../licensing/license.pareja');
 const temaAtado = require('../licensing/license.tema');
 const { perfilDe } = require('../productos/producto.perfil');
 const projectService = require('./project.service');
@@ -519,14 +520,55 @@ router.post(
 
 router.use(authenticate);
 
+/**
+ * Tesis en pareja (10-dic-2026): el compañero trabaja sobre la tesis del
+ * titular, la misma que ve Claude con su URL. En las rutas de ese método se
+ * actúa como el titular; sigue valiendo que ninguna acepta «de quién» por
+ * parámetro: el vínculo sale de su licencia de compañero, vigente.
+ *
+ * Borrar, empezar de cero y abrir otra tesis quedan para quien la compró.
+ */
+router.use(
+  asyncHandler(async (req, _res, next) => {
+    req.tesisEnPareja = await parejaService.titularesDe(req.user.id);
+    next();
+  }),
+);
+
+router.param('productCode', (req, _res, next, productCode) => {
+  const titular = req.tesisEnPareja?.get(productCode);
+  if (!titular || titular === req.user.id) return next();
+
+  const borraOAbre = req.method === 'DELETE' || (req.method === 'POST' && /\/tesis\/?$/.test(req.path));
+  if (borraOAbre) {
+    return next(new ForbiddenError('Esto solo lo puede hacer quien compró la tesis en pareja.'));
+  }
+  req.user = { ...req.user, id: titular, companeroDePareja: true };
+  return next();
+});
+
 router.get(
   '/',
-  asyncHandler(async (req, res) =>
-    ok(
-      res,
-      await projectService.deUsuario(req.user.id, { esAdmin: req.user.role === ROLES.ADMIN }),
-    ),
-  ),
+  asyncHandler(async (req, res) => {
+    const propios = await projectService.deUsuario(req.user.id, {
+      esAdmin: req.user.role === ROLES.ADMIN,
+    });
+    if (!req.tesisEnPareja?.size) return ok(res, propios);
+
+    // El compañero ve la tesis compartida en lugar de una suya en blanco.
+    const compartidos = [];
+    for (const [productCode, titular] of req.tesisEnPareja) {
+      if (titular === req.user.id) continue;
+      const delTitular = await projectService.deUsuario(titular);
+      compartidos.push(
+        ...delTitular
+          .filter((p) => p.productCode === productCode)
+          .map((p) => ({ ...p, enPareja: true, puedeCrearTesis: false })),
+      );
+    }
+    const yaEstan = new Set(compartidos.map((p) => p.productCode));
+    return ok(res, [...propios.filter((p) => !yaEstan.has(p.productCode)), ...compartidos]);
+  }),
 );
 
 /**

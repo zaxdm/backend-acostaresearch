@@ -44,6 +44,7 @@ const grupoSelect = {
   soloPara: true,
   incluyeEpicuro: true,
   renuevaCon: true,
+  pareja: true,
 };
 
 /**

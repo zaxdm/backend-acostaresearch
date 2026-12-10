@@ -213,7 +213,7 @@ async function contexto(userId, productCode) {
     cabecera.push(lineaDeDocente(proyecto));
     cabecera.push(lineaDeMaterialDocente(await almacen.leerMaterial(proyecto.id).catch(() => null)));
   } else {
-    cabecera.push(lineaDeAutor(proyecto));
+    cabecera.push(lineaDeAutor(proyecto, { pareja: await esTesisEnPareja(userId, productCode) }));
     // Un libro no tiene asesor: preguntárselo es tratarlo como tesista.
     const asesor = perfilDe(productCode).modalidad === 'libro' ? null : lineaDeAsesor(proyecto);
     if (asesor) cabecera.push(asesor);
@@ -307,7 +307,29 @@ function lineaDeMaterialDocente(lista) {
   return `Material del curso, léelo con "material_del_curso" y su número: ${nombres}.`;
 }
 
-function lineaDeAutor(proyecto) {
+/** ¿La licencia vigente de este método es de tesis en pareja? (10-dic-2026) */
+async function esTesisEnPareja(userId, productCode) {
+  // Si no se puede saber, como siempre: un autor. No es razón para no contestar.
+  try {
+    return await projectRepository.esTesisEnPareja(userId, productCode);
+  } catch {
+    return false;
+  }
+}
+
+function lineaDeAutor(proyecto, { pareja = false } = {}) {
+  // Tesis en pareja (10-dic-2026): la portada lleva a los dos autores.
+  if (pareja) {
+    const dicho = proyecto.autor
+      ? `Autores (portada): ${proyecto.autor}.`
+      : 'Autores (portada): sin dato.';
+    return (
+      `${dicho} TESIS EN PAREJA: la hacen dos personas, cada una con su acceso, sobre esta misma ` +
+      'tesis. La portada lleva a LOS DOS: si falta alguno, pide el nombre completo de ambos UNA vez ' +
+      'y guárdalos juntos con "guardar_avance" (autor), separados por « y ». Puede escribirte ' +
+      'cualquiera de los dos: no supongas cuál.'
+    );
+  }
   if (proyecto.autor) return `Autor (portada): ${proyecto.autor}`;
   return (
     'Autor (portada): sin dato. La portada del Word saldrá con el nombre de la CUENTA. ' +
@@ -436,7 +458,7 @@ async function resumen(userId, productCode) {
   } else if (esDocente) {
     cabecera.push(MODALIDAD_DOCENTE, lineaDeDocente(proyecto));
   } else {
-    cabecera.push(lineaDeAutor(proyecto));
+    cabecera.push(lineaDeAutor(proyecto, { pareja: await esTesisEnPareja(userId, productCode) }));
     // Un libro no tiene asesor: preguntárselo es tratarlo como tesista.
     const asesor = perfilDe(productCode).modalidad === 'libro' ? null : lineaDeAsesor(proyecto);
     if (asesor) cabecera.push(asesor);

@@ -185,6 +185,8 @@ async function entregarPago({ payment, captura, estadoEsperado = 'PENDING', nota
         userId: payment.userId,
         productCode: payment.plan.productCode ?? payment.plan.code,
         // La duración no se pasa: la resuelve el propio servicio desde el plan.
+        // Tesis en pareja (10-dic-2026): la licencia deja añadir un compañero.
+        pareja: Boolean(payment.plan.pareja),
       })
     : null;
 
@@ -248,8 +250,8 @@ async function entregarPago({ payment, captura, estadoEsperado = 'PENDING', nota
         // siendo la buena. Mandarle una nueva le haría pensar que la anterior
         // dejó de servir.
         if (licenciaPreparada.renovacion) {
-          const { licenseId, expiresAt, topes } = licenciaPreparada.renovacion;
-          const license = await licenseRepository.extend(licenseId, { expiresAt, topes }, tx);
+          const { licenseId, expiresAt, topes, pareja } = licenciaPreparada.renovacion;
+          const license = await licenseRepository.extend(licenseId, { expiresAt, topes, pareja }, tx);
           return {
             enlace: { licenseId: license.id },
             resultado: { license, renovada: true, ...(epicuro && { epicuro }) },

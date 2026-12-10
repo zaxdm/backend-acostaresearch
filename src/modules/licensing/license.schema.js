@@ -56,6 +56,8 @@ const generateCodesSchema = z
     // Si el comprador ya tiene el producto, el panel no genera otro código salvo
     // que esto diga que es una renovación (el canje alarga su acceso).
     esRenovacion: z.boolean().default(false),
+    // Tesis en pareja (10-dic-2026): el canje deja añadir un compañero.
+    pareja: z.boolean().default(false),
   })
   .superRefine((datos, ctx) => {
     if (datos.buyerEmail && datos.buyerEmails) {
@@ -145,6 +147,21 @@ const cambiarCorreoSchema = z.object({
     }),
 });
 
+/** Tesis en pareja: el correo del compañero que añade el titular. */
+const companeroSchema = z.object({
+  email: z
+    .string({ required_error: 'Escribe el correo de tu compañero o compañera.' })
+    .trim()
+    .toLowerCase()
+    .max(255)
+    .email('Ese correo no parece válido. Revísalo.'),
+});
+
+/** Administrador: encender o apagar la tesis en pareja de una licencia. */
+const parejaSchema = z.object({
+  activar: z.boolean({ required_error: 'Dime si lo activo o lo quito.' }),
+});
+
 const variasTesisSchema = z.object({
   activar: z.boolean({ required_error: 'Dime si lo activo o lo quito.' }),
 });
@@ -161,6 +178,8 @@ const duracionSchema = z.object({
 });
 
 module.exports = {
+  companeroSchema,
+  parejaSchema,
   cambiarCorreoSchema,
   variasTesisSchema,
   duracionSchema,

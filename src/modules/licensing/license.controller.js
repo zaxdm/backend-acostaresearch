@@ -129,6 +129,20 @@ const licenseController = {
     });
   }),
 
+  /** Tesis en pareja: el titular añade o cambia a su compañero. */
+  anadirCompanero: asyncHandler(async (req, res) => {
+    const pareja = await licenseService.anadirCompanero({
+      licenseId: req.params.id,
+      userId: req.user.id,
+      email: req.body.email,
+    });
+    return ok(res, { pareja }, {
+      message: pareja?.companero
+        ? 'Listo: tu compañero ya tiene su acceso. Le avisamos por correo.'
+        : 'Listo: le mandamos un correo. Su acceso se activa en cuanto cree su cuenta con ese correo.',
+    });
+  }),
+
   mine: asyncHandler(async (req, res) => {
     // El administrador no compra su propio producto: se le emite aquí, la
     // primera vez que abre el panel, gratis y sin caducidad. Va en esta lectura
@@ -222,6 +236,30 @@ const licenseController = {
           : 'Permiso quitado: ya no puede abrir más tesis. Las que tenga se conservan.',
       },
     );
+  }),
+
+  pareja: asyncHandler(async (req, res) => {
+    await licenseService.exigirAlcance(req.params.id, req.alcance);
+    const pareja = await licenseService.setPareja({ id: req.params.id, activar: req.body.activar });
+    return ok(res, { pareja }, {
+      message: req.body.activar
+        ? 'Listo: ya puede añadir a su compañero desde «Mis compras».'
+        : 'Tesis en pareja quitada: el acceso del compañero quedó cortado.',
+    });
+  }),
+
+  companeroAdmin: asyncHandler(async (req, res) => {
+    await licenseService.exigirAlcance(req.params.id, req.alcance);
+    const pareja = await licenseService.anadirCompanero({
+      licenseId: req.params.id,
+      email: req.body.email,
+      esAdmin: true,
+    });
+    return ok(res, { pareja }, {
+      message: pareja?.companero
+        ? 'Compañero puesto. Le avisamos por correo.'
+        : 'Invitación enviada: su acceso se activa cuando cree su cuenta con ese correo.',
+    });
   }),
 
   duracion: asyncHandler(async (req, res) => {

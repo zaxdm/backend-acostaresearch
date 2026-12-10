@@ -86,7 +86,7 @@ function licenciasCandidatas(ahora) {
       status: 'ACTIVE',
       revokedAt: null,
       // El conector de AcostaIA atado a una compra no es otro cliente.
-      acostaiaDeId: null,
+      acostaiaDeId: null, parejaDeId: null,
       OR: [{ expiresAt: null }, { expiresAt: { gt: ahora } }],
       user: { role: 'USER', status: 'ACTIVE', trialLinkId: null, avisosApagadosAt: null },
     },
@@ -229,7 +229,7 @@ async function proyectosDe(licencias) {
 /** El nombre del producto que reconoce el comprador. */
 async function nombresDeProducto() {
   const planes = await prisma.plan.findMany({
-    where: { productCode: { not: null }, kind: 'LICENSE' },
+    where: { productCode: { not: null }, kind: 'LICENSE', pareja: false },
     select: { productCode: true, name: true },
     orderBy: { sortOrder: 'asc' },
   });

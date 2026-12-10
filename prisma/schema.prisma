@@ -172,7 +172,10 @@ model User {
   rewrites        Rewrite[]
   wordPacks       WordPack[]
   payments        Payment[]
-  licenses        License[]
+  licenses        License[] @relation("LicenciasDelUsuario")
+  /// Tesis en pareja (10-dic-2026): los accesos que tiene como compañero de la
+  /// tesis de otro. La licencia es del titular; aquí solo cuelga quién la usa.
+  licenciasDePareja License[] @relation("CompaneroDePareja")
   /// Las fuentes que subió de su propio export de Scopus. Se van con la cuenta.
   references      Reference[]
   accountCodes    AccountCode[]
@@ -668,6 +671,12 @@ model Plan {
   /// Se crea solo la primera vez que alguien se suscribe y se guarda aquí.
   culqiPlanId    String? @db.VarChar(40)
 
+  /// Tesis en pareja (10-dic-2026): la licencia que entrega deja al comprador
+  /// añadir a un compañero, con su propia URL y la misma tesis. Es un segundo
+  /// plan del MISMO producto; donde se busca «el plan de un producto» se mira
+  /// solo el que no es de pareja. Ver `licensing/license.pareja`.
+  pareja Boolean @default(false)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -1004,6 +1013,10 @@ model ActivationCode {
   /// queda con esta etiqueta. Ver `User.pais`.
   pais String? @db.VarChar(2)
 
+  /// Tesis en pareja (10-dic-2026): la licencia que entrega deja añadir a un
+  /// compañero. Es lo que vende el código del Live a S/150.
+  pareja Boolean @default(false)
+
   createdById  String?   @db.Char(36)
   redeemedById String?   @db.Char(36)
   redeemedAt   DateTime?
@@ -1035,7 +1048,7 @@ model License {
   id String @id @default(uuid()) @db.Char(36)
 
   userId String @db.Char(36)
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user   User   @relation("LicenciasDelUsuario", fields: [userId], references: [id], onDelete: Cascade)
 
   productCode String        @db.VarChar(40)
   tokenHash   String        @unique @db.Char(64)
@@ -1084,6 +1097,22 @@ model License {
   /// panel. Lo enciende un administrador desde la ficha del acceso; por defecto,
   /// una tesis por licencia, que es lo que se vende.
   variasTesis    Boolean   @default(false)
+  /// Tesis en pareja (10-dic-2026). En la licencia del TITULAR: `pareja` dice
+  /// que puede añadir un compañero; `parejaCorreo`, a quién invitó mientras ese
+  /// correo no tenga cuenta; `parejaCambios`, cuántas veces lo cambió (una sola
+  /// sin ayuda del administrador).
+  pareja         Boolean   @default(false)
+  parejaCorreo   String?   @db.VarChar(255)
+  parejaCambios  Int       @default(0)
+  /// En la licencia del COMPAÑERO: la del titular, de la que toma estado,
+  /// caducidad, topes y cupo (como `acostaiaDe`), y la cuenta del compañero.
+  /// `userId` es el del titular a propósito: así el conector trabaja sobre su
+  /// misma tesis sin cambiar nada más. Ver `licensing/license.pareja`.
+  parejaDeId     String?   @db.Char(36)
+  parejaDe       License?  @relation("LicenciaDePareja", fields: [parejaDeId], references: [id], onDelete: Cascade)
+  companeros     License[] @relation("LicenciaDePareja")
+  parejaUserId   String?   @db.Char(36)
+  companero      User?     @relation("CompaneroDePareja", fields: [parejaUserId], references: [id], onDelete: Cascade)
   /// Caducidad del acceso. Nula = mientras no se revoque.
   expiresAt      DateTime?
   /// AcostaIA (7-nov-2026): si es el conector que usa AcostaIA en nombre de una
@@ -1116,6 +1145,8 @@ model License {
   @@index([grupoId])
   @@index([acostaiaDeId])
   @@index([acostaiaId])
+  @@index([parejaDeId])
+  @@index([parejaUserId])
   @@map("licenses")
 }
 

@@ -118,7 +118,7 @@ const cabeEnUnCapitulo = (code) => !esquemaDeCapitulos.FASES_DE_TRABAJO.has(code
 /** Los métodos de tesis (y TSP) que se venden: a cuáles puede referirse un esquema. */
 async function metodos() {
   const planes = await prisma.plan.findMany({
-    where: { kind: 'LICENSE', productCode: { not: null } },
+    where: { kind: 'LICENSE', productCode: { not: null }, pareja: false },
     select: { productCode: true, name: true },
     orderBy: { createdAt: 'asc' },
   });

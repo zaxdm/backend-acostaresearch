@@ -91,7 +91,7 @@ function enlaceCerrado(estado) {
 /** Nombre de venta de cada producto, para el panel y la página del enlace. */
 async function nombresDeProducto(codigos) {
   const planes = await prisma.plan.findMany({
-    where: { kind: 'LICENSE', productCode: { in: [...new Set(codigos)] } },
+    where: { kind: 'LICENSE', productCode: { in: [...new Set(codigos)] }, pareja: false },
     select: { productCode: true, name: true, active: true },
   });
 

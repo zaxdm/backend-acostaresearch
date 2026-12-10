@@ -97,7 +97,7 @@ function presentar(grupo, nombres) {
 
 async function nombresDeProducto(codigos) {
   const planes = await prisma.plan.findMany({
-    where: { kind: 'LICENSE', productCode: { in: [...new Set(codigos)] } },
+    where: { kind: 'LICENSE', productCode: { in: [...new Set(codigos)] }, pareja: false },
     select: { productCode: true, name: true },
     orderBy: { sortOrder: 'asc' },
   });
@@ -274,7 +274,7 @@ const gruposService = {
     if (!grupo) throw new NotFoundError('Este enlace de grupo no existe. Revisa que esté bien copiado.');
 
     const suya = await prisma.license.findFirst({
-      where: { userId, productCode: grupo.productCode, status: { not: 'REVOKED' }, acostaiaDeId: null },
+      where: { userId, productCode: grupo.productCode, status: { not: 'REVOKED' }, acostaiaDeId: null, parejaDeId: null },
       select: { id: true, grupoId: true },
     });
     if (suya?.grupoId === grupo.id) {

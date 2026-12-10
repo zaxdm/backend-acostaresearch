@@ -49,7 +49,8 @@ function selloMes(fecha = new Date()) {
  * (los pone `authenticate`).
  */
 function claveDelCupo(licencia) {
-  return licencia.acostaiaDeId ?? licencia.id;
+  // Y el compañero de una tesis en pareja (10-dic-2026), del de su titular.
+  return licencia.acostaiaDeId ?? licencia.parejaDeId ?? licencia.id;
 }
 
 /** Contador vacío, para una licencia que aún no ha hecho ninguna llamada. */

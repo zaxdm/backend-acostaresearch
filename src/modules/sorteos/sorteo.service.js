@@ -64,7 +64,7 @@ const DIAS_DEL_PREMIO = 120;
 /** El plan que da el premio: su nombre y cuántos días dura. */
 async function premioDe(productCode) {
   const plan = await prisma.plan.findFirst({
-    where: { kind: 'LICENSE', productCode },
+    where: { kind: 'LICENSE', productCode, pareja: false },
     select: { name: true },
   });
   return { premio: plan?.name ?? 'Método de tesis', duracionDias: DIAS_DEL_PREMIO };

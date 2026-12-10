@@ -205,13 +205,22 @@ async function productosConLicencia(userId) {
       userId,
       status: 'ACTIVE',
       // El conector de AcostaIA no caduca solo: lo que cuenta es la comprada.
-      acostaiaDeId: null,
+      acostaiaDeId: null, parejaDeId: null,
       OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
     },
     select: { productCode: true },
     distinct: ['productCode'],
   });
   return licencias.map((l) => l.productCode);
+}
+
+/** ¿Su licencia vigente de este método es de tesis en pareja? (10-dic-2026) */
+async function esTesisEnPareja(userId, productCode) {
+  const licencia = await prisma.license.findFirst({
+    where: { userId, productCode, pareja: true, status: 'ACTIVE', acostaiaDeId: null, parejaDeId: null },
+    select: { id: true },
+  });
+  return Boolean(licencia);
 }
 
 /**
@@ -224,7 +233,7 @@ async function productosConVariasTesis(userId) {
       userId,
       status: 'ACTIVE',
       variasTesis: true,
-      acostaiaDeId: null,
+      acostaiaDeId: null, parejaDeId: null,
       OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
     },
     select: { productCode: true },
@@ -348,7 +357,7 @@ async function nombreDe(userId) {
  */
 async function nombresDeProducto(codigos) {
   const planes = await prisma.plan.findMany({
-    where: { kind: 'LICENSE', productCode: { in: codigos } },
+    where: { kind: 'LICENSE', productCode: { in: codigos }, pareja: false },
     select: { productCode: true, name: true, active: true },
   });
 
@@ -374,6 +383,7 @@ module.exports = {
   listarDeUsuario,
   productosConLicencia,
   productosConVariasTesis,
+  esTesisEnPareja,
   reiniciar,
   elegirRetomar,
   nombreDe,

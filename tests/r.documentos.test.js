@@ -86,8 +86,8 @@ test('la cabecera del VetScan, sin «:» y con la etiqueta pegada al valor anter
 
 test('la cabecera de la bioquímica: una etiqueta desconocida con «:» corta el valor', () => {
   assert.deepEqual(campos(['Raza', ':', 'CPP', 'Toma medicinas', ':']), { raza: 'CPP' });
-  assert.deepEqual(campos(['Nombre médico', ': ', 'Lander Lacuta', 'Dueño', ': CARLOS SONANI']), {
-    'Nombre médico': 'Lander Lacuta',
+  assert.deepEqual(campos(['Nombre médico', ': ', 'un cliente', 'Dueño', ': CARLOS SONANI']), {
+    'Nombre médico': 'un cliente',
     Dueño: 'CARLOS SONANI',
   });
   assert.equal(documentos.camposDe(['Dueño', ': CARLOS SONANI'])[0].clave, 'quitar');

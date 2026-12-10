@@ -162,3 +162,13 @@ test('dos arranques de manual de metodología en un párrafo (G3, 10-dic-2026)',
     'el Alfa de Cronbach alcanzó 0,891. Para los directivos esto sirve de poco.';
   assert.deepEqual(c.avisosDeMolde(15, g2), []);
 });
+
+test('el comentario con un inciso delante («…; en conjunto, estas valoraciones muestran…», G4)', () => {
+  const g4 =
+    'En la Tabla 1 se aprecia que el 46,7 % considera regular la gestión y el 20,0 % la califica como buena; ' +
+    'en conjunto, estas valoraciones muestran que el control de las existencias todavía presenta dificultades.';
+  assert.match(c.avisosDeMolde(18, g4).join('\n'), /«en conjunto, estas…» solo comenta/);
+  assert.match(c.avisosDeMolde(18, 'El alfa fue 0,891. Por tanto, ambos valores indican alta consistencia.').join('\n'), /solo comenta/);
+  // Abriendo el párrafo sigue sin contar.
+  assert.deepEqual(c.avisosDeMolde(18, 'En conjunto, estos datos muestran una gestión regular de las existencias.'), []);
+});

@@ -184,8 +184,9 @@ const CIERRE_DE_MOLDE =
  * rechazaron el punto y coma y el «…, resultado que…» (prueba G2, 10-dic-2026). La primera
  * oración del párrafo no cuenta.
  */
+// Con un inciso delante también: «…; en conjunto, estas valoraciones muestran…» (G4, 10-dic-2026).
 const COMENTARIO_DEMOSTRATIVO =
-  /^(?:est[ae]s?|es[ae]s?|ambos|ambas|dich[ao]s?|tal(?:es)?)\s+(?:\p{L}+\s+){1,2}(?:muestran?|indican?|reflejan?|responden?|evidencian?|señalan?|expresan?|revelan?|sugieren?|confirman?|demuestran?|ponen? de manifiesto|dejan? ver)\b/iu;
+  /^(?:(?:en\s+conjunto|en\s+suma|en\s+general|en\s+resumen|en\s+síntesis|en\s+definitiva|en\s+términos\s+generales|así|por\s+tanto|por\s+ello|por\s+lo\s+tanto|de\s+este\s+modo|de\s+esta\s+forma|de\s+esta\s+manera|con\s+ello|globalmente|tomad[ao]s\s+en\s+conjunto),?\s+)?(?:est[ae]s?|es[ae]s?|ambos|ambas|dich[ao]s?|tal(?:es)?)\s+(?:\p{L}+\s+){1,2}(?:muestran?|indican?|reflejan?|responden?|evidencian?|señalan?|expresan?|revelan?|sugieren?|confirman?|demuestran?|ponen? de manifiesto|dejan? ver)\b/iu;
 
 /**
  * Arranques de oración de manual de metodología: «Para recopilar los datos se utilizó…»,

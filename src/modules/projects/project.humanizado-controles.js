@@ -178,6 +178,15 @@ const ESTADISTICO = /\b(?:rho|r|p|t|f|chi|x2|χ2|r2|β|beta)\b\s*(?:de|fue|=|<|>
 const CIERRE_DE_MOLDE =
   /\b(?:y\s+)?(?:ese|este|dicho|tal)\s+(?:resultado|dato|hallazgo|valor|porcentaje|nivel)\s+(?:indica|muestra|revela|evidencia|sugiere|refleja|demuestra|confirma|señala)/iu;
 
+/**
+ * «Esta percepción muestra que…», «Ambos valores reflejan…», «Esta medida responde a…»: una
+ * oración aparte que solo comenta la anterior. Es lo que ChatGPT puso en su lugar cuando se le
+ * rechazaron el punto y coma y el «…, resultado que…» (prueba G2, 10-dic-2026). La primera
+ * oración del párrafo no cuenta.
+ */
+const COMENTARIO_DEMOSTRATIVO =
+  /^(?:est[ae]s?|es[ae]s?|ambos|ambas|dich[ao]s?|tal(?:es)?)\s+(?:\p{L}+\s+){1,2}(?:muestran?|indican?|reflejan?|responden?|evidencian?|señalan?|expresan?|revelan?|sugieren?|confirman?|demuestran?|ponen? de manifiesto|dejan? ver)\b/iu;
+
 /** Una recomendación: «Se recomienda…», «se les sugiere…», «Recomendamos…». */
 const ES_RECOMENDACION = /\bse\s+(?:les?\s+)?(?:recomienda|sugiere|propone)\b|^(?:recomendamos|sugerimos)\b/iu;
 
@@ -206,6 +215,14 @@ function avisosDeMolde(id, nuevo) {
     );
   }
   const partes = oraciones(texto);
+  const comentarios = partes.slice(1).filter((o) => COMENTARIO_DEMOSTRATIVO.test(o));
+  if (comentarios.length > 0) {
+    const abre = comentarios.map((o) => `«${o.split(/\s+/).slice(0, 3).join(' ')}…»`).join(', ');
+    avisos.push(
+      `¶${id}: ${abre} es una oración aparte que solo comenta la anterior; únela a la oración del dato ` +
+        'o quítala si no dice nada nuevo',
+    );
+  }
   const ultima = partes.at(-1) ?? '';
   if (partes.length > 1 && CIERRE_DE_HIPOTESIS.test(ultima) && partes.slice(0, -1).some((o) => ESTADISTICO.test(o))) {
     avisos.push(

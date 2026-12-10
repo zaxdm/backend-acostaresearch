@@ -125,3 +125,14 @@ test('la frase de manual «de -1 a +1» se puede quitar sin que falten cifras', 
   // Y dejarla también vale.
   assert.equal(comprobarReescritura(original, `${original} `), null);
 });
+
+test('la oración aparte que solo comenta la anterior («Esta medida responde…»)', () => {
+  const g2 =
+    'Primera: Los directivos de la ferretería pueden organizar un sistema de gestión de inventarios. Esta medida ' +
+    'responde a la relación positiva y significativa identificada entre las variables.';
+  assert.match(c.avisosDeMolde(34, g2).join('\n'), /«Esta medida responde…» es una oración aparte/);
+  assert.match(c.rechazoDeMolde('Primera: Se recomienda implementar un sistema.', g2), /solo comenta la anterior/);
+  assert.match(c.avisosDeMolde(18, 'El alfa fue 0,891 y 0,874. Ambos valores reflejan una alta consistencia.').join('\n'), /Ambos valores reflejan/);
+  // Abriendo el párrafo, o sin verbo de comentario, no cuenta.
+  assert.deepEqual(c.avisosDeMolde(26, 'Este hallazgo se acerca al de Rodríguez (2022). Esta muestra no representa a la región.'), []);
+});

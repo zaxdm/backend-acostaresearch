@@ -354,6 +354,8 @@ const REGLAS_PARA_CHATGPT = [
   '· Punto y coma: como mucho uno cada tres párrafos. Une las ideas con punto y seguido o con «y», ' +
     '«pero», «porque».',
   '· Nada de rematar con «…, resultado que…», «…, dato que…», «…, aporte que…», «…, situación que…».',
+  '· Tampoco partas la idea en una oración aparte que solo comenta la anterior («Esta medida responde…», ' +
+    '«Esta percepción muestra…», «Ambos valores reflejan…»): el comentario va dentro de la oración del dato.',
   '· Mismo largo que el original: no resumas ni quites detalles (rechazo si queda un 25 % más corto).',
   '· Conclusiones y recomendaciones: ninguna empieza como en el original («Se recomienda a los…»); di ' +
     'quién hace qué y cómo, sin volver a contar el resultado.',

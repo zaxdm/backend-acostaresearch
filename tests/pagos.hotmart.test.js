@@ -151,6 +151,8 @@ test('el enlace de pago lleva nuestra referencia en sck, y solo para planes enla
   const orden = await hotmartProvider.createOrder({ plan: PLAN });
   assert.match(orden.orderId, /^hm_/);
   assert.equal(orden.approveUrl, `https://pay.hotmart.com/S107921285K?sck=${orden.orderId}`);
+  // La misma página para pintarla dentro de la web, con su oferta y la misma referencia.
+  assert.equal(orden.embedUrl, `https://pay.hotmart.com/elements?off=rpxpqrj9&checkoutMode=2&sck=${orden.orderId}`);
   assert.equal(hotmartProvider.priceForPlan(PLAN), 15900);
   assert.equal(hotmartProvider.priceForPlan({ code: 'OTRO', priceCents: 100 }), null);
 });

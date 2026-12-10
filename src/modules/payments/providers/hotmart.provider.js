@@ -56,7 +56,11 @@ const hotmartProvider = {
 
     const orderId = `hm_${crypto.randomUUID()}`;
     const approveUrl = `${PAGINA_DE_PAGO}/${producto.checkout}?sck=${encodeURIComponent(orderId)}`;
-    return { orderId, approveUrl };
+    // La misma página para pintarla dentro de la web (modo «elements» del widget de Hotmart).
+    const embedUrl = producto.offer
+      ? `${PAGINA_DE_PAGO}/elements?off=${encodeURIComponent(producto.offer)}&checkoutMode=2&sck=${encodeURIComponent(orderId)}`
+      : null;
+    return { orderId, approveUrl, embedUrl };
   },
 
   /** No hay nada que capturar: lo confirma el webhook. */

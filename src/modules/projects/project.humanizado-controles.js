@@ -224,7 +224,7 @@ const DEFINE_LA_METODOLOGIA = [
   /^se\s+(?:adoptó|empleó|utilizó|usó|aplicó|eligió|optó\s+por|trabajó\s+con|asumió)\s+(?:un|una|el|la)\s+(?:enfoque|diseño|muestreo|técnica|instrumento|tipo|nivel|alcance)\b/iu,
 ];
 const FRASE_DE_MANUAL_METODOLOGIA =
-  /\bse\s+codificaron\b|\b(?:se\s+)?(?:ingresaron|registraron|trasladaron|organizaron|vaciaron)\s+(?:en|a)\s+una\s+base\s+de\s+datos|\bse\s+calcularon\s+(?:las\s+)?frecuencias|\banálisis\s+descriptivo\s+(?:incluyó|consistió|comprendió)|\bse\s+(?:protegió|respetó|garantizó|resguardó|mantuvo)\s+(?:la\s+)?(?:confidencialidad|identidad|anonimato|privacidad)|\bprincipios\s+éticos\s+(?:de|planteados|propuestos)\b/giu;
+  /\bse\s+codificaron\b|\b(?:se\s+)?(?:ingresaron|registraron|trasladaron|organizaron|vaciaron)\s+(?:en|a)\s+una\s+base\s+de\s+datos|\bse\s+calcularon\s+(?:las\s+)?frecuencias|\banálisis\s+descriptivo\s+(?:incluyó|consistió|comprendió)|\bse\s+(?:protegió|respetó|garantizó|resguardó|mantuvo)\s+(?:la\s+)?(?:confidencialidad|identidad|anonimato|privacidad)|\bprincipios\s+éticos\s+(?:de|planteados|propuestos)\b|\bprincipios\s+(?:planteados|propuestos|formulados|establecidos|enunciados)\s+por\b|\bse\s+(?:guió|rigió|ciñó|apegó)\s+(?:por|a)\b|\b(?:en\s+cuanto\s+a|respecto\s+a|en\s+relación\s+con|con\s+respecto\s+a)\s+(?:los\s+)?aspectos\s+éticos\b/giu;
 
 function metodologiaDeManual(partes) {
   const define = partes.filter((o) => DEFINE_LA_METODOLOGIA.some((re) => re.test(o.trim())));

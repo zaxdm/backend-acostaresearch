@@ -210,3 +210,16 @@ test('metodología de manual: la que Turnitin contaba en el «*%» de ChatGPT (G
   // Una sola definición no basta.
   assert.deepEqual(c.avisosDeMolde(16, 'El enfoque fue cuantitativo y se encuestó a los 30 trabajadores de la tienda.'), []);
 });
+
+test('ética de manual tras bajar similitud: «se guió por… principios propuestos por» (C3, 10-dic-2026, hoja testigo)', () => {
+  const c3 =
+    'En cuanto a los aspectos éticos, el estudio se guió por la autonomía, la beneficencia, la no maleficencia y la ' +
+    'justicia, principios propuestos por Beauchamp y Childress. Ningún trabajador de la ferretería contestó el ' +
+    'cuestionario sin antes dar su consentimiento informado.';
+  assert.match(c.avisosDeMolde(72, c3).join('\n'), /metodología de manual/);
+  // C2 (0 % en Turnitin): un solo rasgo no basta.
+  const c2 =
+    'En cuanto a los aspectos éticos, el estudio siguió los principios de autonomía, beneficencia, no maleficencia ' +
+    'y justicia, y cada trabajador dio su consentimiento antes de responder.';
+  assert.deepEqual(c.avisosDeMolde(20, c2).filter((a) => /metodología/.test(a)), []);
+});

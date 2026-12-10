@@ -1644,8 +1644,12 @@ const licenseService = {
         where: { id: userId },
         select: { emailVerifiedAt: true, googleId: true },
       }),
+      // Tesis en pareja (10-dic-2026): el acceso del compañero cuelga del
+      // titular (`userId` es el del titular), así que se busca también por
+      // `parejaUserId`. Y al titular no se le cuenta el del compañero: su
+      // «conectaste el conector» tiene que ser suyo.
       prisma.license.findMany({
-        where: { userId },
+        where: { OR: [{ userId, parejaDeId: null }, { parejaUserId: userId }] },
         select: { id: true, status: true, expiresAt: true, callsTotal: true },
       }),
     ]);

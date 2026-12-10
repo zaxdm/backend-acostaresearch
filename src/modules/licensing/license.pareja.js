@@ -129,12 +129,12 @@ function correoInvitacion({ titular, tieneCuenta }) {
   const registro = `${appUrl()}/auth/registro`;
   const pasos = tieneCuenta
     ? [
-        `Entra a acostaresearch.com con tu cuenta y abre «Mis compras»: ahí está tu URL del conector.`,
+        `Entra a acostaresearch.com con tu cuenta y abre «Por dónde vas»: pulsa «Obtener mi URL» y ahí está tu URL del conector.`,
         'Instálala en Claude con la guía de instalación, como cualquier compra.',
       ]
     : [
         'Crea tu cuenta en acostaresearch.com con ESTE mismo correo.',
-        'Al entrar, abre «Mis compras»: ahí estará tu URL del conector.',
+        'Al entrar, abre «Por dónde vas» y pulsa «Obtener mi URL»: esa es tu URL del conector.',
         'Instálala en Claude con la guía de instalación, como cualquier compra.',
       ];
   const enlace = tieneCuenta ? panel : registro;
@@ -161,7 +161,7 @@ function correoInvitacion({ titular, tieneCuenta }) {
        <p style="margin:0;font-size:14px">
          <a href="${enlace}" style="color:#1a56db">${tieneCuenta ? 'Abrir mi panel' : 'Crear mi cuenta'}</a>
        </p>`,
-      { preheader: 'Tu acceso a la tesis en pareja te espera en «Mis compras».' },
+      { preheader: 'Tu acceso a la tesis en pareja te espera en tu panel, en «Por dónde vas».' },
     ),
   };
 }

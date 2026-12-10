@@ -5,6 +5,7 @@ const env = require('../../config/env');
 const prisma = require('../../lib/prisma');
 const { AppError } = require('../../shared/errors/AppError');
 const acostaiaPlanes = require('../acostaia/acostaia.planes');
+const huellaPlanes = require('./huella.planes');
 
 /**
  * Huella IA, el detector (10-nov-2026). Viene con la IA: quien tiene un plan de
@@ -45,14 +46,22 @@ async function planDelMetodo(userId, ahora = new Date()) {
   return matriculas > 0 ? { nivel: 'ESTANDAR', expiresAt: new Date(ahora.getTime() + 24 * 3600 * 1000) } : null;
 }
 
-/** El plan de IA vigente, o un error que la web sabe enseñar. */
+/**
+ * El plan vigente, o un error que la web sabe enseñar.
+ *
+ * Con el plan de Huella «20 al día» (10-dic-2026) manda ese: lleva su tope y su
+ * fecha, aunque además tenga la IA o el método (que dan 5). Sin él, todo sigue
+ * como antes y el enlace no lleva tope: Huella usa sus 5.
+ */
 async function planVigente(userId, esAdmin = false) {
   if (!env.HUELLA_SECRETO || !env.HUELLA_URL) {
     throw new AppError('Huella IA todavía no está conectada a tu cuenta. Inténtalo más tarde.', { statusCode: 503 });
   }
+  const huella = await huellaPlanes.deUsuario(userId);
+  if (huella) return { nivel: 'HUELLA', expiresAt: huella.expiresAt, tope: huella.topeDiario };
   const plan = (await acostaiaPlanes.deUsuario(userId)) ?? (esAdmin ? PLAN_DE_ADMIN() : null) ?? (await planDelMetodo(userId));
   if (!plan) {
-    throw new AppError('Huella IA viene con cualquier método de Acosta o con el plan de IA (Epicuro + Huella IA). Actívalo en Planes.', {
+    throw new AppError('Para entrar a Huella IA con tu cuenta necesitas el plan Huella IA · 20 al día, un método de Acosta o el plan de IA. Actívalo en Planes.', {
       statusCode: 403,
       code: 'SIN_PLAN_IA',
     });
@@ -65,11 +74,16 @@ const tokenPara = (email, plan, vigenciaMs = VIGENCIA_MS) =>
     email: String(email).toLowerCase(),
     nivel: plan.nivel,
     planHasta: new Date(plan.expiresAt).getTime(),
+    // Solo con el plan de Huella: análisis al día y reportes guardados. Sin él, Huella usa sus 5.
+    ...(plan.tope && { tope: plan.tope }),
     exp: Date.now() + vigenciaMs,
   });
 
 const huellaService = {
   firmar,
+
+  /** Su plan de Huella «20 al día» vigente, o null (para «Mis compras»). */
+  plan: (userId) => huellaPlanes.deUsuario(userId),
 
   /** El enlace para abrir Huella IA, si la persona tiene la IA vigente. */
   async enlace({ userId, email, esAdmin = false }) {

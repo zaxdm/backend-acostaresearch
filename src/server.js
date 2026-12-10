@@ -117,6 +117,16 @@ async function bootstrap() {
   suscripciones.unref();
   setTimeout(conciliarSuscripciones, 180_000).unref();
 
+  // Huella IA «20 al día» (10-dic-2026): aviso 3 días antes de que venza. Cada
+  // hora; cada fecha se avisa una sola vez. La primera, a los cuatro minutos.
+  const avisarHuella = () =>
+    require('./modules/huella/huella.avisos')
+      .avisarPorVencer()
+      .catch((error) => logger.error({ err: error }, 'No se pasaron los avisos de Huella por vencer'));
+  const avisosHuella = setInterval(avisarHuella, 60 * 60 * 1000);
+  avisosHuella.unref();
+  setTimeout(avisarHuella, 240_000).unref();
+
   // Las conversaciones de WhatsApp se guardan WHATSAPP_RETENCION_DIAS y se
   // borran solas. Una vez al día basta; la primera, a los dos minutos.
   const purgarWhatsapp = () =>
@@ -160,6 +170,7 @@ async function bootstrap() {
     clearInterval(vigia);
     clearInterval(bloqueos);
     clearInterval(avisosDeAvance);
+    clearInterval(avisosHuella);
     clearInterval(cierreDeMes);
     clearInterval(ordenesAbandonadas);
     clearInterval(purgaWhatsapp);

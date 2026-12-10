@@ -22,6 +22,8 @@ sustituir('../src/config/env', ENV);
 
 let plan = null;
 sustituir('../src/modules/acostaia/acostaia.planes', { deUsuario: async () => plan });
+let planHuella = null;
+sustituir('../src/modules/huella/huella.planes', { deUsuario: async () => planHuella });
 let matriculas = 0;
 sustituir('../src/lib/prisma', { license: { count: async () => matriculas } });
 let documento = null;
@@ -39,6 +41,7 @@ function leer(token) {
 
 test.beforeEach(() => {
   ENV.HUELLA_GRATIS_HASTA = undefined;
+  planHuella = null;
   matriculas = 0;
   plan = { nivel: 'ESTANDAR', expiresAt: new Date(Date.now() + 86400000) };
   documento = { buffer: Buffer.from('docx'), nombreArchivo: 'Tesis de Ana.docx' };
@@ -112,4 +115,28 @@ test('con matrícula de un método entra sin plan de IA, con sesión de un día;
   assert.equal(datos.nivel, 'ESTANDAR');
   assert.ok(datos.planHasta >= antes + 24 * 3600 * 1000 - 5000 && datos.planHasta <= Date.now() + 24 * 3600 * 1000);
   matriculas = 0;
+});
+
+test('con el plan «20 al día» el enlace lleva su tope y su fecha, aunque tenga además la IA', async () => {
+  const hasta = new Date(Date.now() + 20 * 86400000);
+  planHuella = { planCode: 'HUELLA_20', topeDiario: 20, expiresAt: hasta };
+  const { url } = await huella.enlace({ userId: 'u1', email: 'Ana@B.pe' });
+  const datos = leer(decodeURIComponent(new URL(url).searchParams.get('t')));
+  assert.equal(datos.tope, 20);
+  assert.equal(datos.nivel, 'HUELLA');
+  assert.equal(datos.planHasta, hasta.getTime());
+  assert.equal(datos.email, 'ana@b.pe');
+});
+
+test('sin el plan «20 al día» el enlace no lleva tope (Huella usa sus 5)', async () => {
+  const { url } = await huella.enlace({ userId: 'u1', email: 'a@b.pe' });
+  const datos = leer(decodeURIComponent(new URL(url).searchParams.get('t')));
+  assert.equal('tope' in datos, false);
+});
+
+test('con solo el plan «20 al día» (sin método ni IA) también entra', async () => {
+  plan = null;
+  planHuella = { planCode: 'HUELLA_20', topeDiario: 20, expiresAt: new Date(Date.now() + 86400000) };
+  const { url } = await huella.enlace({ userId: 'u1', email: 'a@b.pe' });
+  assert.match(url, /^https:\/\/huella\.prueba\/\?t=/);
 });

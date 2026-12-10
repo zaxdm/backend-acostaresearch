@@ -19,6 +19,13 @@ router.get(
     )),
 );
 
+// Su plan «Huella IA · 20 al día» vigente, o null (10-dic-2026), para «Mis compras».
+router.get(
+  '/plan',
+  authenticate,
+  asyncHandler(async (req, res) => ok(res, { plan: await huellaService.plan(req.user.id) })),
+);
+
 // Mandar a Huella el avance de su proyecto (11-nov-2026) y abrirlo allí.
 router.post(
   '/avance/:productCode',

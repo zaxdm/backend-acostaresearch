@@ -9,6 +9,7 @@ const billingService = require('../billing/billing.service');
 const discountService = require('../billing/discount.service');
 const licenseRepository = require('../licensing/license.repository');
 const acostaiaPlanes = require('../acostaia/acostaia.planes');
+const huellaPlanes = require('../huella/huella.planes');
 const prepararRepository = require('../preparar/preparar.repository');
 const paymentRepository = require('./payment.repository');
 const proofStorage = require('./proof.storage');
@@ -76,6 +77,9 @@ async function entregaDeUnPago(payment) {
   // El plan de Epicuro no deja enlace en el pago: se lee el de la cuenta.
   if (acostaiaPlanes.esPlanDeEpicuro(payment.plan) && payment.status === 'PAID') {
     return { epicuro: await acostaiaPlanes.deUsuario(payment.userId) };
+  }
+  if (huellaPlanes.esPlanDeHuella(payment.plan) && payment.status === 'PAID') {
+    return { huella: await huellaPlanes.deUsuario(payment.userId) };
   }
   return {};
 }

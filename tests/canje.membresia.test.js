@@ -46,7 +46,8 @@ const correos = [];
 sustituir('../src/lib/prisma', {
   plan: {
     findFirst: async ({ where }) =>
-      where.kind === 'DOCUMENTO' ? planDeDocumentos : planDeLicencia,
+      // `planDeMembresia` pide DOCUMENTO o HUELLA (10-dic-2026); el de licencia, LICENSE.
+      where.kind === 'DOCUMENTO' || where.kind?.in?.includes('DOCUMENTO') ? planDeDocumentos : planDeLicencia,
   },
   user: {
     findUnique: async () => ({ email: 'ana@example.com', firstName: 'Ana' }),
@@ -95,6 +96,15 @@ sustituir('../src/modules/preparar/preparar.repository', {
 
 /** Lo que decide alta o renovación. Se cambia en cada prueba. */
 let preparada = null;
+
+// El plan de Huella «20 al día» (10-dic-2026) se entrega con su propio módulo.
+const huellas = [];
+sustituir('../src/modules/huella/huella.planes', {
+  entregar: async ({ userId, plan }) => {
+    huellas.push({ userId, plan });
+    return { id: 'hp-1', userId, topeDiario: plan.words, expiresAt: new Date('2027-01-09T12:00:00Z'), renovada: false };
+  },
+});
 
 sustituir('../src/modules/preparar/preparar.service', {
   prepararParaCompra: async () => preparada,
@@ -270,4 +280,21 @@ test('un producto sin plan de licencia ni de documentos sigue el camino de siemp
     /una membresía no emite licencia/,
   );
   assert.equal(packs.creados.length, 0);
+});
+
+test('un código del plan de Huella entrega 20 al día, apunta el cobro y no toca documentos ni licencias', async () => {
+  empezar();
+  huellas.length = 0;
+  planDeDocumentos = { id: 'plan-huella-20', code: 'HUELLA_20', name: 'Huella IA · 20 al día', kind: 'HUELLA', words: 20, priceCents: 2000, durationDays: 30 };
+  registro = codigo({ productCode: 'HUELLA_20', amountCents: 2000 });
+
+  const r = await licenseService.redeemCode({ userId: 'u1', code: 'ACOSTA-K7P2' });
+
+  assert.equal(r.huella.topeDiario, 20);
+  assert.equal(r.huella.plan.code, 'HUELLA_20');
+  assert.equal(huellas.length, 1);
+  assert.equal(packs.creados.length, 0, 'no crea membresía de documentos');
+  assert.equal(canje.llamadas[0].pago.planId, 'plan-huella-20');
+  await new Promise((listo) => setImmediate(listo));
+  assert.match(correos.at(-1).subject, /Huella IA/);
 });

@@ -404,6 +404,55 @@ async function canjearMembresia({ registro, plan, userId }) {
   };
 }
 
+/**
+ * Canjea un código que vende el plan «Huella IA · 20 al día» (10-dic-2026).
+ * Gemelo de `canjearMembresia`: el plan y el cobro se apuntan en la misma
+ * transacción que gasta el código.
+ */
+async function canjearHuella({ registro, plan, userId }) {
+  // eslint-disable-next-line global-require
+  const huellaPlanes = require('../huella/huella.planes');
+
+  const huella = await licenseRepository.redeemCon({
+    codeId: registro.id,
+    userId,
+    pago: pagoDelCodigo({
+      registro,
+      contrato: { planId: plan.id, priceCents: plan.priceCents },
+      userId,
+    }),
+    entregar: async (tx) => ({ fila: await huellaPlanes.entregar({ userId, plan }, tx), enlace: {} }),
+  });
+
+  if (!huella) throw codigoInvalido(ERROR_CODES.LICENSE_CODE_USED);
+
+  logger.info({ userId, plan: plan.code, renovada: huella.renovada }, 'Código canjeado: plan de Huella activado');
+
+  prisma.user
+    .findUnique({ where: { id: userId }, select: { email: true, firstName: true } })
+    .then((usuario) =>
+      usuario?.email
+        ? sendMail({
+            to: usuario.email,
+            ...plantillas.huellaReady({
+              firstName: usuario.firstName,
+              planName: plan.name,
+              topeDiario: huella.topeDiario,
+              expiresAt: huella.expiresAt,
+              via: 'codigo',
+              renovada: huella.renovada,
+            }),
+          })
+        : null,
+    )
+    .catch((error) => logger.error({ err: error, userId }, 'No se pudo enviar el correo del canje de Huella'));
+
+  return {
+    huella: { topeDiario: huella.topeDiario, expiresAt: huella.expiresAt, plan: { code: plan.code, name: plan.name } },
+    renovada: huella.renovada,
+  };
+}
+
 /** Mismo mensaje para código inexistente, ya usado o anulado: no se filtra cuál. */
 function codigoInvalido(code = ERROR_CODES.LICENSE_CODE_INVALID) {
   return new AppError('Ese código no es válido o ya se usó.', { statusCode: 400, code });
@@ -510,11 +559,15 @@ async function buscarCanjeable(code) {
  */
 function planDeMembresia(productCode) {
   return prisma.plan.findFirst({
-    where: { code: productCode, kind: 'DOCUMENTO' },
+    // HUELLA (10-dic-2026): el plan «Huella IA · 20 al día» también se vende por
+    // código y, como la membresía, no licencia nada. Ver `canjearHuella`.
+    where: { code: productCode, kind: { in: ['DOCUMENTO', 'HUELLA'] } },
     select: {
       id: true,
       code: true,
       name: true,
+      kind: true,
+      words: true,
       priceCents: true,
       durationDays: true,
       docsPorMes: true,
@@ -1102,6 +1155,7 @@ const licenseService = {
       email: registro.buyerEmail ?? null,
       producto: membresia?.name ?? contrato.nombre,
       conector: !membresia,
+      ...(membresia?.kind === 'HUELLA' && { huella: true }),
     };
   },
 
@@ -1132,7 +1186,10 @@ const licenseService = {
         const pactado = registro.durationDays
           ? { ...plan, durationDays: registro.durationDays }
           : plan;
-        const membresia = await canjearMembresia({ registro, plan: pactado, userId });
+        const membresia =
+          plan.kind === 'HUELLA'
+            ? await canjearHuella({ registro, plan: pactado, userId })
+            : await canjearMembresia({ registro, plan: pactado, userId });
         await etiquetarCliente(userId, registro.pais);
         return membresia;
       }

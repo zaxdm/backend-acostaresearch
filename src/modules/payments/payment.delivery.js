@@ -11,6 +11,7 @@ const prepararService = require('../preparar/preparar.service');
 const prepararRepository = require('../preparar/preparar.repository');
 const referidosService = require('../referidos/referidos.service');
 const acostaiaPlanes = require('../acostaia/acostaia.planes');
+const huellaPlanes = require('../huella/huella.planes');
 const paymentRepository = require('./payment.repository');
 const { etiquetarCliente } = require('../../shared/utils/paisDelCliente');
 const constancia = require('./payment.constancia');
@@ -68,6 +69,14 @@ function avisarAlComprador(payment, entrega) {
       ...datos,
       expiresAt: entrega.epicuro.expiresAt,
       renovada: Boolean(entrega.epicuro.renovada),
+    });
+  } else if (entrega.huella) {
+    // El plan «Huella IA · 20 al día» (10-dic-2026).
+    mensaje = plantillas.huellaReady({
+      ...datos,
+      topeDiario: entrega.huella.topeDiario,
+      expiresAt: entrega.huella.expiresAt,
+      renovada: Boolean(entrega.huella.renovada),
     });
   } else if (entrega.pack) {
     mensaje = plantillas.wordsReady({
@@ -169,6 +178,7 @@ async function entregarPago({ payment, captura, estadoEsperado = 'PENDING', nota
   const esLicencia = payment.plan.kind === 'LICENSE';
   const esMembresia = payment.plan.kind === 'DOCUMENTO';
   const esEpicuro = acostaiaPlanes.esPlanDeEpicuro(payment.plan);
+  const esHuella = huellaPlanes.esPlanDeHuella(payment.plan);
 
   const licenciaPreparada = esLicencia
     ? await licenseService.prepareForPurchase({
@@ -296,6 +306,12 @@ async function entregarPago({ payment, captura, estadoEsperado = 'PENDING', nota
         // Epicuro es una por cuenta (ver `acostaia.planes`).
         const epicuro = await acostaiaPlanes.entregar({ userId: payment.userId, plan: payment.plan }, tx);
         return { enlace: {}, resultado: { epicuro } };
+      }
+
+      if (esHuella) {
+        // Igual que Epicuro: una fila por cuenta, sin columna en `payments`.
+        const huella = await huellaPlanes.entregar({ userId: payment.userId, plan: payment.plan }, tx);
+        return { enlace: {}, resultado: { huella } };
       }
 
       const pack = await tx.wordPack.create({

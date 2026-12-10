@@ -13,6 +13,7 @@ const { entregarPago } = require('./payment.delivery');
 const { hotmartProvider } = require('./providers/hotmart.provider');
 const { planDelProducto } = require('./providers/hotmart.productos');
 const acostaiaPlanes = require('../acostaia/acostaia.planes');
+const huellaPlanes = require('../huella/huella.planes');
 
 /**
  * El webhook de Hotmart (versión 2.0.0): aquí se confirman los pagos.
@@ -214,6 +215,9 @@ async function quitarAcceso(pago, errorCode) {
   // Plan de Epicuro.ai (10-nov-2026): se le restan los días de este pago.
   if (acostaiaPlanes.esPlanDeEpicuro(pago.plan)) {
     return acostaiaPlanes.descontar({ userId: pago.userId, dias: pago.plan.durationDays });
+  }
+  if (huellaPlanes.esPlanDeHuella(pago.plan)) {
+    return huellaPlanes.descontar({ userId: pago.userId, dias: pago.plan.durationDays });
   }
   if (!pago.licenseId) return 'sin_licencia';
 

@@ -192,6 +192,7 @@ model User {
   /// ha mandado preparar. Ver `DocPack` y `Preparacion`.
   docPacks      DocPack[]
   epicuroPlan   EpicuroPlan?
+  huellaPlan    HuellaPlan?
   suscripciones Suscripcion[]
   preparaciones Preparacion[]
 
@@ -582,6 +583,7 @@ enum PlanKind {
   LICENSE // una licencia del conector MCP (el método de las 9 skills)
   DOCUMENTO // una membresía de «Preparar documento»: N documentos al mes
   EPICURO // un plan de Epicuro.ai (Estándar o Power) por `durationDays`; `productCode` dice cuál
+  HUELLA // más análisis al día en Huella IA por `durationDays` (10-dic-2026); ver `HuellaPlan`
 }
 
 /// Lo que se vende: una bolsa de palabras que caduca a los N días.
@@ -3502,4 +3504,33 @@ model EpicuroPlan {
   updatedAt DateTime @updatedAt
 
   @@map("epicuro_planes")
+}
+
+/// Plan de Huella IA (10-dic-2026): más análisis al día que los 5 de siempre
+/// (`HUELLA_20`: S/20 por 30 días, 20 al día). Una fila por cuenta, como
+/// `EpicuroPlan`: comprar o renovar suma los días a lo que le quede.
+/// Huella no la lee: el backend pone el tope en el enlace firmado que la abre
+/// (ver `modules/huella`). La caducidad se compara con `expiresAt` al leerla.
+model HuellaPlan {
+  id String @id @default(uuid()) @db.Char(36)
+
+  userId String @unique @db.Char(36)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// El código del último plan comprado (HUELLA_20).
+  planCode String @db.VarChar(40)
+  /// Análisis al día mientras dure (y reportes guardados a la vez en «Mis trabajos»).
+  topeDiario Int
+
+  activatedAt DateTime @default(now())
+  expiresAt   DateTime
+  /// El `expiresAt` del que ya se le avisó que vence (3 días antes). Renovar
+  /// cambia `expiresAt`, así que el aviso vuelve a salir para la fecha nueva.
+  avisoVenceDe DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([expiresAt])
+  @@map("huella_planes")
 }

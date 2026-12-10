@@ -393,6 +393,19 @@ function loEntregado(plan, entrega) {
       renovada: Boolean(entrega.renovada),
     };
   }
+  // Epicuro y Huella (10-dic-2026): sin esto, aprobar su Yape caía en la bolsa
+  // de palabras y rompía al leer `entrega.pack`, con el plan ya entregado.
+  if (plan.kind === 'EPICURO') {
+    return { tipo: 'EPICURO', expiresAt: entrega.epicuro?.expiresAt ?? null };
+  }
+  if (plan.kind === 'HUELLA') {
+    return {
+      tipo: 'HUELLA',
+      topeDiario: entrega.huella?.topeDiario ?? null,
+      expiresAt: entrega.huella?.expiresAt ?? null,
+      renovada: Boolean(entrega.huella?.renovada),
+    };
+  }
   return { tipo: 'WORDS', packId: entrega.pack.id, words: entrega.pack.wordsTotal };
 }
 

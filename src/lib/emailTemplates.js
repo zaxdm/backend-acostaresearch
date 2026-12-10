@@ -1057,6 +1057,76 @@ function epicuroReady({ firstName, planName, expiresAt, via, renovada }) {
 }
 
 /**
+ * Al cliente: su plan «Huella IA · 20 al día» está activo o renovado (10-dic-2026).
+ *
+ * El enlace va a /huella de acostaresearch.com y no a Huella directo: allí
+ * inicia sesión (si hace falta) y entra ya reconocido, con sus 20 al día.
+ */
+function huellaReady({ firstName, planName, topeDiario, expiresAt, via, renovada }) {
+  const enlace = `${appUrl()}/huella`;
+  const vence = fecha(expiresAt);
+  const hasta = vence ? ` Vale hasta el ${vence}.` : '';
+  const confirmacion = confirmacionDePago(via, planName);
+  const titulo = renovada ? 'Tu plan de Huella IA está renovado' : 'Tu plan de Huella IA está activo';
+  const cuantos = `${topeDiario} análisis al día`;
+
+  return {
+    subject: `${titulo} · Huella IA`,
+    text: [
+      `Hola ${firstName}:`,
+      '',
+      `${enMayuscula(confirmacion)}. Ya tienes ${cuantos} en Huella IA.${hasta}`,
+      '',
+      'Entra siempre con tu cuenta, desde este enlace o con «Iniciar sesión» en Huella IA:',
+      enlace,
+    ].join('\n'),
+    html: layout(
+      titulo,
+      `<p style="margin:0 0 20px;font-size:15px;line-height:1.6">Hola ${escapar(firstName)}:
+         ${confirmacionDePago(via, escapar(planName))}. Ya tienes ${cuantos} en Huella IA.${hasta}</p>
+
+       <p style="margin:0 0 12px;font-size:14px;line-height:1.6">Entra siempre con tu cuenta, desde este
+         enlace o con «Iniciar sesión» en Huella IA. Si entras sin sesión, Huella te da los 5 de siempre.</p>
+
+       <p style="margin:0;font-size:14px">
+         <a href="${enlace}" style="color:#1a56db">Abrir Huella IA</a>
+       </p>`,
+      { preheader: `Tu plan de Huella IA está listo.${hasta}` },
+    ),
+  };
+}
+
+/** Al cliente: su plan de Huella vence en unos días (10-dic-2026). Sale una vez por fecha. */
+function huellaPorVencer({ firstName, topeDiario, expiresAt }) {
+  const enlace = `${appUrl()}/planes?plan=HUELLA_20`;
+  const vence = fecha(expiresAt);
+  const titulo = 'Tu plan de Huella IA vence pronto';
+
+  return {
+    subject: `${titulo} · Huella IA`,
+    text: [
+      `Hola ${firstName}:`,
+      '',
+      `Tu plan de Huella IA (${topeDiario} análisis al día) vence el ${vence}. Después vuelves a 5 al día.`,
+      'Si lo renuevas antes, los 30 días se suman a los que te quedan.',
+      '',
+      `Renovar: ${enlace}`,
+    ].join('\n'),
+    html: layout(
+      titulo,
+      `<p style="margin:0 0 20px;font-size:15px;line-height:1.6">Hola ${escapar(firstName)}:
+         tu plan de Huella IA (${topeDiario} análisis al día) vence el ${vence}. Después vuelves a 5 al día.
+         Si lo renuevas antes, los 30 días se suman a los que te quedan.</p>
+
+       <p style="margin:0;font-size:14px">
+         <a href="${enlace}" style="color:#1a56db">Renovar mi plan</a>
+       </p>`,
+      { preheader: `Tu plan de Huella IA vence el ${vence}.` },
+    ),
+  };
+}
+
+/**
  * Al cliente: su documento está listo.
  *
  * El aviso de que lo hizo una IA va aquí también, y no solo en la web, porque
@@ -1800,6 +1870,8 @@ module.exports = {
   // cada trabajo, de `preparar.service`.
   documentosReady,
   epicuroReady,
+  huellaReady,
+  huellaPorVencer,
   documentoPreparado,
   documentoFallido,
   manualPaymentRejected,

@@ -38,6 +38,8 @@ const PRODUCTOS = Object.freeze({
   // Huella IA · 20 al día (10-dic-2026). En Hotmart cuesta S/22 (S/20 en la web):
   // cubre su comisión. La web lo dice en la pestaña «Otro país» de /huella/pagar.
   HUELLA_20: { productId: 9213507, checkout: 'Q108892576T', offer: 'dm3o93gx' },
+  // Tesis en pareja (10-dic-2026). S/200 en Hotmart, igual que en la web.
+  TESIS_PAREJA: { productId: 9217866, checkout: 'T108898315R', offer: 'v4ygxmh8' },
 });
 
 /**

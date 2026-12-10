@@ -130,9 +130,35 @@ test('la oración aparte que solo comenta la anterior («Esta medida responde…
   const g2 =
     'Primera: Los directivos de la ferretería pueden organizar un sistema de gestión de inventarios. Esta medida ' +
     'responde a la relación positiva y significativa identificada entre las variables.';
-  assert.match(c.avisosDeMolde(34, g2).join('\n'), /«Esta medida responde…» es una oración aparte/);
-  assert.match(c.rechazoDeMolde('Primera: Se recomienda implementar un sistema.', g2), /solo comenta la anterior/);
+  assert.match(c.avisosDeMolde(34, g2).join('\n'), /«Esta medida responde…» solo comenta lo anterior/);
+  assert.match(c.rechazoDeMolde('Primera: Se recomienda implementar un sistema.', g2), /solo comenta lo anterior/);
   assert.match(c.avisosDeMolde(18, 'El alfa fue 0,891 y 0,874. Ambos valores reflejan una alta consistencia.').join('\n'), /Ambos valores reflejan/);
   // Abriendo el párrafo, o sin verbo de comentario, no cuenta.
   assert.deepEqual(c.avisosDeMolde(26, 'Este hallazgo se acerca al de Rodríguez (2022). Esta muestra no representa a la región.'), []);
+});
+
+test('el comentario detrás de punto y coma también cuenta («…; esta distribución muestra…»)', () => {
+  const g3 =
+    'En la Tabla 1, el 46,7 % califica como regular la gestión de inventarios y el 20,0 % la evalúa como buena; ' +
+    'esta distribución muestra que el control de las existencias aún presenta dificultades.';
+  assert.match(c.avisosDeMolde(18, g3).join('\n'), /«esta distribución muestra…» solo comenta/);
+  // El punto y coma que separa dos datos no es comentario.
+  assert.deepEqual(c.avisosDeMolde(18, 'El 46,7 % la califica como regular; el 33,3 %, como deficiente.'), []);
+});
+
+test('dos arranques de manual de metodología en un párrafo (G3, 10-dic-2026)', () => {
+  const g3 =
+    'Para recopilar los datos se utilizó la encuesta y se aplicó un cuestionario de 24 ítems. La validez fue ' +
+    'revisada por tres expertos. Respecto a la confiabilidad, se obtuvo un Alfa de Cronbach de 0,891.';
+  assert.match(c.avisosDeMolde(15, g3).join('\n'), /«Para recopilar los…», «Respecto a la…» son arranques de manual/);
+  assert.match(c.rechazoDeMolde(g3, g3), /arranques de manual/);
+  const otro =
+    'Una vez recogidas, las respuestas se codificaron en SPSS 27. Para la contrastación de las hipótesis se ' +
+    'evaluó primero la normalidad con Shapiro-Wilk.';
+  assert.match(c.avisosDeMolde(16, otro).join('\n'), /arranques de manual/);
+  // Uno solo no basta, y «para» sin la fórmula tampoco cuenta.
+  const g2 =
+    'La encuesta fue la técnica elegida. Tres expertos revisaron las preguntas. En cuanto a la confiabilidad, ' +
+    'el Alfa de Cronbach alcanzó 0,891. Para los directivos esto sirve de poco.';
+  assert.deepEqual(c.avisosDeMolde(15, g2), []);
 });

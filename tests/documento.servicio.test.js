@@ -260,6 +260,49 @@ test('con reporte de similitud, lo marcado que queda casi igual se rechaza y lo 
   assert.deepEqual(rehecho.rechazados, []);
 });
 
+test('ChatGPT (estricto): no deja volver a pulir un párrafo ya humanizado y limpio (G3, 10-dic-2026)', async () => {
+  const uno = 'Asimismo, cabe destacar que la muestra estuvo constituida por 120 docentes de la provincia.';
+  const dos = 'Es importante mencionar que el instrumento fue validado por tres expertos en la materia.';
+  await servicio.subir({ userId: 'u1', productCode: 'METODO', buffer: docx([uno, dos]), nombre: 'Mi tesis.docx' });
+  const primera = await servicio.humanizar(
+    'u1',
+    'METODO',
+    [
+      { p: 1, texto: 'Participaron 120 docentes de la provincia, todos los que había.' },
+      { p: 2, texto: 'Tres expertos en la materia revisaron el instrumento antes de aplicarlo.' },
+    ],
+    [],
+    { estricto: true },
+  );
+  assert.equal(primera.guardados, 2);
+
+  // Segunda pasada: el párrafo limpio se rechaza; con aviso (dos arranques de manual) sí se rehace.
+  disco.set('p1:reescritos', {
+    ...disco.get('p1:reescritos'),
+    2: {
+      original: dos,
+      texto: 'Para validar el instrumento se utilizó el juicio de expertos. Respecto a su número, fueron tres en la materia.',
+    },
+  });
+  const segunda = await servicio.humanizar(
+    'u1',
+    'METODO',
+    [
+      { p: 1, texto: 'En la provincia había 120 docentes y participaron todos.' },
+      { p: 2, texto: 'El instrumento pasó por tres expertos en la materia antes de aplicarse.' },
+    ],
+    [],
+    { estricto: true },
+  );
+  assert.equal(segunda.guardados, 1);
+  assert.deepEqual(segunda.rechazados.map((x) => x.p), [1]);
+  assert.match(segunda.rechazados[0].motivo, /ya está humanizado y no tiene nada que corregir/);
+
+  // Con Claude no se bloquea.
+  const claude = await servicio.humanizar('u1', 'METODO', [{ p: 1, texto: 'En la provincia había 120 docentes y participaron todos.' }]);
+  assert.equal(claude.guardados, 1);
+});
+
 test('lo reescrito en una ronda floja vuelve a salir si no pasa el control de hoy', async () => {
   const flojo =
     'El alto número de jueces provisionales viene de tiempo atrás y empeora porque el Estado no convoca concursos públicos.';

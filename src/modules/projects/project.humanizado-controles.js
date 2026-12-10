@@ -187,6 +187,21 @@ const CIERRE_DE_MOLDE =
 const COMENTARIO_DEMOSTRATIVO =
   /^(?:est[ae]s?|es[ae]s?|ambos|ambas|dich[ao]s?|tal(?:es)?)\s+(?:\p{L}+\s+){1,2}(?:muestran?|indican?|reflejan?|responden?|evidencian?|señalan?|expresan?|revelan?|sugieren?|confirman?|demuestran?|ponen? de manifiesto|dejan? ver)\b/iu;
 
+/**
+ * Arranques de oración de manual de metodología: «Para recopilar los datos se utilizó…»,
+ * «Respecto a la confiabilidad…», «Una vez recogidas…», «Asimismo, …», «Debido a que…». Con
+ * dos en el mismo párrafo, el párrafo suena a plantilla: es lo que dejó ChatGPT en la segunda
+ * pasada y Turnitin marcó toda la metodología (G3, 10-dic-2026: de «*%» a 26 %).
+ */
+const ARRANQUE_DE_MANUAL = [
+  /^para\s+(?:\p{L}+(?:ar|er|ir)|(?:la|el|los|las)\s+\p{L}+)\b[^.;]{0,80}?\bse\s+(?:utiliz|emple|aplic|us|evalu|realiz|consider|trabaj)\p{L}*/iu,
+  /^(?:respecto\s+(?:a|al|de)|con\s+respecto\s+a|en\s+cuanto\s+a|en\s+lo\s+que\s+respecta\s+a|en\s+relación\s+(?:a|con))\b/iu,
+  /^una\s+vez\s+\p{L}+(?:ad|id)[oa]s?\b/iu,
+  /^(?:asimismo|del\s+mismo\s+modo|de\s+igual\s+(?:forma|modo|manera)|igualmente)\b/iu,
+  /^(?:debido\s+a\s+que|dado\s+que|puesto\s+que)\b/iu,
+];
+const arrancaDeManual = (oracion) => ARRANQUE_DE_MANUAL.some((re) => re.test(String(oracion).trim()));
+
 /** Una recomendación: «Se recomienda…», «se les sugiere…», «Recomendamos…». */
 const ES_RECOMENDACION = /\bse\s+(?:les?\s+)?(?:recomienda|sugiere|propone)\b|^(?:recomendamos|sugerimos)\b/iu;
 
@@ -215,12 +230,22 @@ function avisosDeMolde(id, nuevo) {
     );
   }
   const partes = oraciones(texto);
-  const comentarios = partes.slice(1).filter((o) => COMENTARIO_DEMOSTRATIVO.test(o));
+  // También detrás de punto y coma: «…; esta distribución muestra que…» (G3, 10-dic-2026).
+  const trozos = partes.flatMap((o) => o.split(/;\s*/)).filter(Boolean);
+  const comentarios = trozos.slice(1).filter((o) => COMENTARIO_DEMOSTRATIVO.test(o));
   if (comentarios.length > 0) {
     const abre = comentarios.map((o) => `«${o.split(/\s+/).slice(0, 3).join(' ')}…»`).join(', ');
     avisos.push(
-      `¶${id}: ${abre} es una oración aparte que solo comenta la anterior; únela a la oración del dato ` +
-        'o quítala si no dice nada nuevo',
+      `¶${id}: ${abre} solo comenta lo anterior (en oración aparte o tras punto y coma); únelo a la oración ` +
+        'del dato o quítalo si no dice nada nuevo',
+    );
+  }
+  const deManual = partes.filter(arrancaDeManual);
+  if (deManual.length >= 2) {
+    const abre = deManual.map((o) => `«${o.split(/\s+/).slice(0, 3).join(' ')}…»`).join(', ');
+    avisos.push(
+      `¶${id}: ${abre} son arranques de manual de metodología; di lo que se hizo empezando por quién o ` +
+        'qué («Tres expertos revisaron…», «Las respuestas pasaron a SPSS…»), sin la fórmula',
     );
   }
   const ultima = partes.at(-1) ?? '';
@@ -453,6 +478,8 @@ module.exports = {
   rechazoDeMolde,
   avisosDeConjunto,
   RANGO_DEL_COEFICIENTE,
+  COMENTARIO_DEMOSTRATIVO,
+  arrancaDeManual,
   avisosDeCapitulo,
   muletillas,
   VOCABULARIO,

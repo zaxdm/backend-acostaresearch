@@ -725,6 +725,28 @@ async function humanizarEnSuTurno(userId, productCode, cambios, deshacer, { estr
   let guardados = 0;
   let deshechos = 0;
 
+  // ChatGPT, en la segunda pasada, «pule» párrafos ya limpios y los deja con tono de manual:
+  // de «*%» a 26 % en Turnitin (prueba G3, 10-dic-2026). En modo estricto solo se rehace lo ya
+  // humanizado que tiene algo que corregir.
+  const enConjunto = estricto
+    ? new Set(
+        controles
+          .avisosDeConjunto(Object.entries(reescritos).map(([id, r]) => [id, r.texto]))
+          .flatMap((a) => [...a.matchAll(/¶(\d+)/g)].map((m) => m[1])),
+      )
+    : new Set();
+  const tieneQueCorregir = (id, parrafo) => {
+    const previo = reescritos[id].texto;
+    if (parrafo.rojo.length > 0 || enConjunto.has(String(id))) return true;
+    if (controles.avisosDelParrafo(id, parrafo.texto, previo).length > 0) return true;
+    if (controles.rechazoDeMolde(parrafo.texto, previo)) return true;
+    const cruce = cruceSimilitud?.get(id);
+    return Boolean(
+      reporteIa.marcadoEnSimilitud(cruce) &&
+        exigente.motivo(parrafo.texto, previo, { intocables: reescritos[id].intocables, halladas: cruce.tramos }),
+    );
+  };
+
   for (const p of deshacer) {
     const id = Number(p);
     if (!reescritos[id]) {
@@ -795,6 +817,15 @@ async function humanizarEnSuTurno(userId, productCode, cambios, deshacer, { estr
       }
       if (antes.length > 0) citados[id] = texto;
       guardados += 1;
+      continue;
+    }
+
+    if (estricto && reescritos[id] && !tieneQueCorregir(id, parrafo)) {
+      rechazar(
+        'ya está humanizado y no tiene nada que corregir: pulir otra vez un párrafo limpio sube la IA (en la ' +
+          'prueba pasó de «*%» a 26 %). Se queda como está; rehaz solo los que salgan con aviso o los que el ' +
+          'tesista resalte en rojo en su Word y vuelva a subir',
+      );
       continue;
     }
 

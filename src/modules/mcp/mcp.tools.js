@@ -354,8 +354,14 @@ const REGLAS_PARA_CHATGPT = [
   '· Punto y coma: como mucho uno cada tres párrafos. Une las ideas con punto y seguido o con «y», ' +
     '«pero», «porque».',
   '· Nada de rematar con «…, resultado que…», «…, dato que…», «…, aporte que…», «…, situación que…».',
-  '· Tampoco partas la idea en una oración aparte que solo comenta la anterior («Esta medida responde…», ' +
-    '«Esta percepción muestra…», «Ambos valores reflejan…»): el comentario va dentro de la oración del dato.',
+  '· Tampoco partas la idea en una oración aparte (ni tras punto y coma) que solo comenta la anterior ' +
+    '(«Esta medida responde…», «Ambos valores reflejan…», «…; esta distribución muestra…»): el comentario ' +
+    'va dentro de la oración del dato.',
+  '· Nada de arranques de manual de metodología, dos en un párrafo se rechazan: «Para recopilar los datos ' +
+    'se utilizó…», «Respecto a…», «En cuanto a…», «Una vez recogidas…», «Asimismo», «Debido a que». Empieza ' +
+    'por quién o qué hizo algo («Tres expertos revisaron…»).',
+  '· Un párrafo YA HUMANIZADO sin aviso no se vuelve a pulir (se rechaza): otra pasada sobre texto limpio ' +
+    'sube la IA. Solo se rehace lo que salió con aviso o lo que el tesista resaltó en rojo.',
   '· Mismo largo que el original: no resumas ni quites detalles (rechazo si queda un 25 % más corto).',
   '· Conclusiones y recomendaciones: ninguna empieza como en el original («Se recomienda a los…»); di ' +
     'quién hace qué y cómo, sin volver a contar el resultado.',
@@ -370,14 +376,23 @@ const REGLAS_PARA_CHATGPT = [
  * reescribía con su propia receta (frases cortas, «Por ello»): en la prueba del
  * 8-dic-2026 un Word que Turnitin daba 0 % pasó a 62 %. Va con las reglas.
  */
-function reglasDeOtraPasada({ leer, guardar }) {
+function reglasDeOtraPasada({ leer, guardar, cliente = 'otro' }) {
+  // En ChatGPT la pasada completa sobre un «*%» lo subió a 26 % (G3, 10-dic-2026), y el servidor
+  // le rechaza los párrafos ya humanizados que no tienen nada que corregir.
+  const asterisco =
+    cliente === 'chatgpt'
+      ? '· «*%» (con asterisco): es entre 1 % y 19 % y Turnitin no resalta nada. NO hagas una pasada ' +
+        'completa: en este asistente subió la IA y los párrafos limpios se rechazan. Rehaz solo los que ' +
+        `salgan con aviso en ${leer}; si quiere más, que resalte en rojo los párrafos que le preocupen, lo ` +
+        'suba por el enlace de "subir_mi_documento" y trabajas solo eso con "ver_lo_marcado" ("rojo"). '
+      : '· «*%» (con asterisco): es entre 1 % y 19 % y Turnitin no resalta nada. NO es un buen resultado: la ' +
+        'meta es 0 %. Haz una pasada completa con estas reglas. ';
   return (
     'SI PIDE OTRA PASADA sobre lo ya humanizado («humanízalo más», «sigue saliendo IA»): ANTES pregúntale, ' +
     'con opciones para tocar, qué le dio el reporte de IA de Turnitin del Word que le diste. ' +
     '· 0 %: ya está. Recomiéndale NO volver a pasarlo: cada pasada de más lo aleja de su voz y puede SUBIR ' +
     'la IA. Solo si insiste después de saberlo, haz la pasada con estas reglas. ' +
-    '· «*%» (con asterisco): es entre 1 % y 19 % y Turnitin no resalta nada. NO es un buen resultado: la ' +
-    'meta es 0 %. Haz una pasada completa con estas reglas. ' +
+    asterisco +
     '· Un número (20 % o más): que resalte en rojo esos párrafos ENTEROS en su Word, lo suba por el enlace ' +
     'de "subir_mi_documento" y trabajas solo eso con "ver_lo_marcado" ("rojo"). ' +
     `CÓMO SE HACE LA PASADA: léelo con ${leer} (lo humanizado sale con su texto nuevo), reescribe cada ` +
@@ -4345,6 +4360,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
     const otraPasada = `${N}${N}${reglasDeOtraPasada({
       leer: leido.modo === 'capitulos' ? '"ver_capitulo" ("texto": true)' : '"ver_mi_documento"',
       guardar,
+      cliente,
     })}`;
     const cabecera = todo
       ? leido.modo === 'capitulos'
@@ -4631,6 +4647,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
             ? `${N}${N}${reglasDeOtraPasada({
                 leer: 'esta herramienta, tanda a tanda',
                 guardar: '"humanizar_mi_documento" (con el número de cada párrafo)',
+                cliente,
               })}`
             : ''),
       );

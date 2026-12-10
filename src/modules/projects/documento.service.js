@@ -832,6 +832,10 @@ async function humanizarEnSuTurno(userId, productCode, cambios, deshacer) {
   await almacen.guardarCitasDeDocumento(proyecto.id, citados);
 
   const todos = Object.values(reescritos);
+  // Cierres de molde repetidos y el dato del párrafo de al lado: solo se ven en el conjunto.
+  if (guardados > 0) {
+    avisos.push(...controles.avisosDeConjunto(Object.entries(reescritos).map(([id, r]) => [id, r.texto])));
+  }
   const bloqueados = reescritura.bloqueados(buffer);
   const enRojo = [...parrafos.values()].filter((p) => p.rojo.length > 0 && humanizable(p, bloqueados));
   // Como en `ver`: lo marcado para humanizar es lo que resaltó en rojo.

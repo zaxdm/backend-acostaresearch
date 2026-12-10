@@ -150,6 +150,120 @@ function avisosDelParrafo(id, original, nuevo, tramos = null) {
   if (perdidas.length > 0) {
     avisos.push(`¶${id}: se perdió ${perdidas.map((r) => `«${r}»`).join(', ')}; el texto tiene que seguir remitiendo a ella`);
   }
+  avisos.push(...avisosDeMolde(id, nuevo));
+  return avisos;
+}
+
+/**
+ * Relleno que Turnitin siguió marcando en textos ya humanizados (prueba de la
+ * 4.5, 9-dic-2026): frases de cierre que suenan a conclusión de manual y no
+ * dicen nada del caso.
+ */
+const RELLENO = [
+  'sostenible e integral', 'cada vez más competitivo', 'cada vez más cambiante', 'competitivo y cambiante',
+  'más sostenible', 'de manera integral', 'de forma integral', 'en un mundo cada vez', 'en un contexto cada vez',
+  'en un entorno cada vez', 'toma de decisiones informadas', 'de manera eficiente y eficaz', 'eficiente y eficaz',
+];
+
+/** «va de -1 a +1», «oscila entre −1 y 1»: cómo funciona el coeficiente, que es de manual. */
+const RANGO_DEL_COEFICIENTE = /(?:de|entre)\s*[-−–]\s?1(?:[.,]0+)?\s*(?:a|y|hasta)\s*\+?\s?1(?:[.,]0+)?(?!\d|[.,]\d)/iu;
+
+/** «confirma la hipótesis planteada», «se corrobora la hipótesis». */
+const CIERRE_DE_HIPOTESIS = /\b(?:confirma|corrobora|valida|respalda|comprueba|ratifica)\w*\s+(?:así\s+)?la\s+hipótesis/iu;
+
+/** Un estadístico con su valor: «Rho = 0,736», «r de 0,61», «p = 0,000», «p < 0,05». */
+const ESTADISTICO = /\b(?:rho|r|p|t|f|chi|x2|χ2|r2|β|beta)\b\s*(?:de|fue|=|<|>|≤|≥|igual a)\s*[-−]?\d/iu;
+
+/** «y ese resultado indica…», «este dato muestra…»: el cierre de molde de las conclusiones. */
+const CIERRE_DE_MOLDE =
+  /\b(?:y\s+)?(?:ese|este|dicho|tal)\s+(?:resultado|dato|hallazgo|valor|porcentaje|nivel)\s+(?:indica|muestra|revela|evidencia|sugiere|refleja|demuestra|confirma|señala)/iu;
+
+/** Una recomendación: «Se recomienda…», «se les sugiere…», «Recomendamos…». */
+const ES_RECOMENDACION = /\bse\s+(?:les?\s+)?(?:recomienda|sugiere|propone)\b|^(?:recomendamos|sugerimos)\b/iu;
+
+/** «ya que esta variable mostró un nivel regular», «dado que el 45 % …»: la conclusión otra vez. */
+const JUSTIFICA_CON_EL_RESULTADO =
+  /\b(?:ya\s+que|dado\s+que|puesto\s+que|debido\s+a\s+que|pues|porque)\b[^.]*?(?:\d+(?:[.,]\d+)?\s?%|\d+[.,]\d{2,}|nivel\s+(?:bajo|regular|medio|moderado|alto|deficiente|eficiente|bueno|malo)|(?:mostró|obtuvo|alcanzó|presentó|registró|evidenció))/iu;
+
+/**
+ * Los moldes que sobrevivieron a una buena reescritura en la prueba de la 4.5
+ * (claude.ai, 9-dic-2026): el texto nuevo los trae aunque no haya ninguna
+ * palabra de la lista. Se avisa sobre el texto nuevo, venga o no del original.
+ */
+function avisosDeMolde(id, nuevo) {
+  const avisos = [];
+  const texto = String(nuevo);
+  const relleno = RELLENO.filter((r) => cuantas(texto, r) > 0);
+  if (relleno.length > 0) {
+    avisos.push(
+      `¶${id}: ${relleno.map((r) => `«${r}»`).join(', ')} es relleno de cierre; dilo con el dato del caso o quítalo`,
+    );
+  }
+  if (RANGO_DEL_COEFICIENTE.test(texto)) {
+    avisos.push(
+      `¶${id}: explica cómo va el coeficiente (de -1 a +1); eso es de manual, no de resultados: quítalo y deja ` +
+        'solo lo que salió',
+    );
+  }
+  const partes = oraciones(texto);
+  const ultima = partes.at(-1) ?? '';
+  if (partes.length > 1 && CIERRE_DE_HIPOTESIS.test(ultima) && partes.slice(0, -1).some((o) => ESTADISTICO.test(o))) {
+    avisos.push(
+      `¶${id}: cierra con «…confirma la hipótesis» después de dar ya el dato; la decisión va una vez, junto al ` +
+        'estadístico, o en una oración que diga algo nuevo',
+    );
+  }
+  if (ES_RECOMENDACION.test(texto.trim()) && JUSTIFICA_CON_EL_RESULTADO.test(texto)) {
+    avisos.push(
+      `¶${id}: la recomendación vuelve a contar el resultado («ya que… mostró…»); di qué hacer, quién y cómo, ` +
+        'sin repetir la conclusión',
+    );
+  }
+  return avisos;
+}
+
+/** Los números con decimales que dice un párrafo: «0,736», «45,2». */
+// «0,000» y «0,05» salen en cada contraste y no cuentan como dato repetido.
+const decimales = (texto) =>
+  new Set(
+    (String(texto).match(/\d+[.,]\d{2,}/g) ?? [])
+      .map((n) => n.replace('.', ','))
+      .filter((n) => !/^0,0\d*$/.test(n)),
+  );
+
+/**
+ * Lo que se ve en el conjunto de lo humanizado y no en un párrafo solo:
+ * conclusiones que cierran todas con el mismo molde y un párrafo que repite el
+ * dato del de al lado. `entradas` son [id, texto].
+ */
+function avisosDeConjunto(entradas) {
+  const avisos = [];
+  const lista = entradas.map(([id, texto]) => [String(id), String(texto)]);
+
+  const conCierre = lista.filter(([, t]) => CIERRE_DE_MOLDE.test(t)).map(([id]) => `¶${id}`);
+  if (conCierre.length >= 2) {
+    avisos.push(
+      `${conCierre.join(', ')} cierran con el mismo molde («y ese resultado indica…», «este dato muestra…»): ` +
+        'que cada uno termine distinto, o en el dato',
+    );
+  }
+
+  const numericos = lista
+    .map(([id, t]) => [Number(id), id, decimales(t)])
+    .filter(([n, , d]) => Number.isFinite(n) && d.size > 0)
+    .sort((a, b) => a[0] - b[0]);
+  for (let i = 1; i < numericos.length; i += 1) {
+    const [nA, idA, dA] = numericos[i - 1];
+    const [nB, idB, dB] = numericos[i];
+    if (nB - nA > 1) continue;
+    const comunes = [...dB].filter((d) => dA.has(d));
+    if (comunes.length > 0) {
+      avisos.push(
+        `¶${idA} y ¶${idB} repiten ${comunes.map((d) => `«${d}»`).join(', ')}: el dato va una vez; el segundo ` +
+          'párrafo dice lo que significa, sin volver a darlo',
+      );
+    }
+  }
   return avisos;
 }
 
@@ -249,4 +363,16 @@ function avisosDeCapitulo(parrafos) {
   return avisos;
 }
 
-module.exports = { oraciones, identicas, cuantas, avisosDelParrafo, avisosDeCapitulo, muletillas, VOCABULARIO, MULETILLAS };
+module.exports = {
+  oraciones,
+  identicas,
+  cuantas,
+  avisosDelParrafo,
+  avisosDeMolde,
+  avisosDeConjunto,
+  avisosDeCapitulo,
+  muletillas,
+  VOCABULARIO,
+  MULETILLAS,
+  RELLENO,
+};

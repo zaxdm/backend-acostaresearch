@@ -135,8 +135,7 @@ function avisosDelParrafo(id, original, nuevo, tramos = null) {
   if (nuevas.length > 0) avisos.push(`¶${id}: metiste ${lista(nuevas)}; cámbialo por la palabra corriente`);
   const quedan = VOCABULARIO.filter((v) => cuantas(nuevo, v) > 0 && !nuevas.includes(v));
   if (quedan.length > 0) avisos.push(`¶${id}: sigue ${lista(quedan)}, que delata; quítalo`);
-  const rayas = (s) => (String(s).match(/—/g) ?? []).length;
-  if (rayas(nuevo) > rayas(original)) avisos.push(`¶${id}: metiste rayas (—); usa coma, punto o paréntesis`);
+  // Las rayas (—) se avisan en avisosDeMolde, vengan o no del original.
   const concordancia = [...String(nuevo).matchAll(SE_SINGULAR_CON_PLURAL)].map((m) => `«${m[0]}»`);
   if (concordancia.length > 0) {
     avisos.push(
@@ -203,6 +202,16 @@ const ARRANQUE_DE_MANUAL = [
 ];
 const arrancaDeManual = (oracion) => ARRANQUE_DE_MANUAL.some((re) => re.test(String(oracion).trim()));
 
+/**
+ * «…la regulación emocional y la colaboración interpersonal, junto con la resiliencia…»: el
+ * humanizador rompe así la enumeración «A, B y C», y Huella siguió marcando esos párrafos
+ * (cliente, 10-dic-2026). Sin coma delante («la escala EIS junto con métricas…») es uso normal.
+ */
+const JUNTO_CON_EN_ENUMERACION = /,\s+junto\s+con\b/giu;
+
+/** La raya (—) como inciso: Huella la marcó en párrafos humanizados (cliente, 10-dic-2026). */
+const RAYA = /—/g;
+
 /** Una recomendación: «Se recomienda…», «se les sugiere…», «Recomendamos…». */
 const ES_RECOMENDACION = /\bse\s+(?:les?\s+)?(?:recomienda|sugiere|propone)\b|^(?:recomendamos|sugerimos)\b/iu;
 
@@ -222,6 +231,16 @@ function avisosDeMolde(id, nuevo) {
   if (relleno.length > 0) {
     avisos.push(
       `¶${id}: ${relleno.map((r) => `«${r}»`).join(', ')} es relleno de cierre; dilo con el dato del caso o quítalo`,
+    );
+  }
+  const rayas = veces(texto, RAYA);
+  if (rayas > 0) {
+    avisos.push(`¶${id}: lleva ${rayas === 1 ? 'una raya' : `${rayas} rayas`} (—); usa coma, punto o paréntesis`);
+  }
+  if (veces(texto, JUNTO_CON_EN_ENUMERACION) > 0) {
+    avisos.push(
+      `¶${id}: «…, junto con…» para cerrar una enumeración es molde; di «A, B y C», o parte la oración y da ` +
+        'a lo último su propio verbo',
     );
   }
   if (RANGO_DEL_COEFICIENTE.test(texto)) {

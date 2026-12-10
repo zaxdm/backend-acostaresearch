@@ -172,3 +172,21 @@ test('el comentario con un inciso delante («…; en conjunto, estas valoracione
   // Abriendo el párrafo sigue sin contar.
   assert.deepEqual(c.avisosDeMolde(18, 'En conjunto, estos datos muestran una gestión regular de las existencias.'), []);
 });
+
+test('«…, junto con…» cerrando una enumeración y las rayas son molde (Huella, cliente 10-dic-2026)', () => {
+  const junto =
+    'Las habilidades socioemocionales abarcan la regulación emocional y la colaboración interpersonal, ' +
+    'junto con la resiliencia adaptativa frente a entornos de alta exigencia.';
+  assert.match(c.avisosDeMolde(3, junto).join('\n'), /«…, junto con…» para cerrar una enumeración es molde/);
+  assert.match(c.rechazoDeMolde(junto, junto), /junto con/);
+  // Sin coma delante es uso normal.
+  assert.deepEqual(c.avisosDeMolde(46, 'Se aplicó la escala EIS junto con métricas de desempeño del área.'), []);
+
+  const raya = 'Las normas compartidas —en los planos individual y grupal— se relacionan con el compromiso.';
+  assert.match(c.avisosDeMolde(21, raya).join('\n'), /lleva 2 rayas \(—\)/);
+  // También si el original ya las traía: antes solo se avisaba cuando el texto nuevo metía más.
+  assert.match(c.avisosDelParrafo(21, raya, raya.replace('compromiso', 'compromiso laboral')).join('\n'), /rayas \(—\)/);
+  assert.match(c.rechazoDeMolde(raya, raya), /raya/);
+  // El guion corto de los rangos no cuenta.
+  assert.deepEqual(c.avisosDeMolde(5, 'El periodo 2020–2024 abarcó cinco cohortes.'), []);
+});

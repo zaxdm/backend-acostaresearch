@@ -31,6 +31,9 @@ const PRODUCTOS = Object.freeze({
   // Planes de Epicuro.ai (10-nov-2026): 30 días, se entregan en `acostaia.planes`.
   EPICURO_ESTANDAR: { productId: 8930471, checkout: 'N108417774Q' },
   EPICURO_POWER: { productId: 8930564, checkout: 'B108417968U' },
+  // Huella IA · 20 al día (10-dic-2026). En Hotmart cuesta S/22 (S/20 en la web):
+  // cubre su comisión. La web lo dice en la pestaña «Otro país» de /huella/pagar.
+  HUELLA_20: { productId: 9213507, checkout: 'Q108892576T' },
 });
 
 /**

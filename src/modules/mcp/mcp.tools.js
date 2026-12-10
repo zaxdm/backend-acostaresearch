@@ -360,6 +360,15 @@ const REGLAS_PARA_CHATGPT = [
   '· Nada de arranques de manual de metodología, dos en un párrafo se rechazan: «Para recopilar los datos ' +
     'se utilizó…», «Respecto a…», «En cuanto a…», «Una vez recogidas…», «Asimismo», «Debido a que». Empieza ' +
     'por quién o qué hizo algo («Tres expertos revisaron…»).',
+  '· METODOLOGÍA (diseño, población y muestra, instrumento, procesamiento, ética): es lo que Turnitin ' +
+    'sigue contando como IA aunque lo demás salga limpio. No la escribas definiendo («La investigación fue ' +
+    'aplicada porque…», «Se adoptó un enfoque cuantitativo, pues…»): cuenta lo que se hizo en ESTE caso, con ' +
+    'los nombres, el lugar y las cifras que ya trae el documento, y deja el término técnico al final o entre ' +
+    'paréntesis («En la ferretería no se cambió nada; solo se midió, una vez, lo que ya pasaba (diseño no ' +
+    'experimental, transversal y correlacional)»). Nada de «las respuestas se codificaron y se ingresaron en ' +
+    'una base de datos», «se calcularon frecuencias y porcentajes», «se protegió la confidencialidad»: di para ' +
+    'qué sirvió cada paso en este estudio. Oraciones largas encadenadas con «ya que», «así que», «para que». ' +
+    'No inventes datos que no estén en el documento.',
   '· Un párrafo YA HUMANIZADO sin aviso no se vuelve a pulir (se rechaza): otra pasada sobre texto limpio ' +
     'sube la IA. Solo se rehace lo que salió con aviso o lo que el tesista resaltó en rojo.',
   '· Mismo largo que el original: no resumas ni quites detalles (rechazo si queda un 25 % más corto).',

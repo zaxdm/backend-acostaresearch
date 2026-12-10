@@ -212,6 +212,26 @@ const JUNTO_CON_EN_ENUMERACION = /,\s+junto\s+con\b/giu;
 /** La raya (—) como inciso: Huella la marcó en párrafos humanizados (cliente, 10-dic-2026). */
 const RAYA = /—/g;
 
+/**
+ * Metodología de manual: lo único que Turnitin seguía contando en el «*%» de ChatGPT (G5,
+ * 10-dic-2026, hoja testigo: diseño, población, instrumento, procesamiento y ética). Contada
+ * desde el caso, con el término al final o entre paréntesis, dio 0 % (G6). Dos rasgos:
+ * la oración que define («La investigación fue aplicada porque…», «Se adoptó un enfoque
+ * cuantitativo, pues…») y las frases de plantilla del procesamiento y la ética.
+ */
+const DEFINE_LA_METODOLOGIA = [
+  /^(?:la|el)\s+(?:investigación|estudio|diseño|enfoque|tipo|nivel|alcance|población|muestra|muestreo|técnica|instrumento|encuesta|cuestionario|validez|confiabilidad)\b[^.;]{0,40}?\b(?:fue|es|era|estuvo|se\s+(?:basó|conformó|determinó|estableció|realizó|ubicó|enmarcó))\b/iu,
+  /^se\s+(?:adoptó|empleó|utilizó|usó|aplicó|eligió|optó\s+por|trabajó\s+con|asumió)\s+(?:un|una|el|la)\s+(?:enfoque|diseño|muestreo|técnica|instrumento|tipo|nivel|alcance)\b/iu,
+];
+const FRASE_DE_MANUAL_METODOLOGIA =
+  /\bse\s+codificaron\b|\b(?:se\s+)?(?:ingresaron|registraron|trasladaron|organizaron|vaciaron)\s+(?:en|a)\s+una\s+base\s+de\s+datos|\bse\s+calcularon\s+(?:las\s+)?frecuencias|\banálisis\s+descriptivo\s+(?:incluyó|consistió|comprendió)|\bse\s+(?:protegió|respetó|garantizó|resguardó|mantuvo)\s+(?:la\s+)?(?:confidencialidad|identidad|anonimato|privacidad)|\bprincipios\s+éticos\s+(?:de|planteados|propuestos)\b/giu;
+
+function metodologiaDeManual(partes) {
+  const define = partes.filter((o) => DEFINE_LA_METODOLOGIA.some((re) => re.test(o.trim())));
+  const frases = partes.join(' ').match(FRASE_DE_MANUAL_METODOLOGIA) ?? [];
+  return { define, frases, total: define.length + frases.length };
+}
+
 /** Una recomendación: «Se recomienda…», «se les sugiere…», «Recomendamos…». */
 const ES_RECOMENDACION = /\bse\s+(?:les?\s+)?(?:recomienda|sugiere|propone)\b|^(?:recomendamos|sugerimos)\b/iu;
 
@@ -258,6 +278,18 @@ function avisosDeMolde(id, nuevo) {
     avisos.push(
       `¶${id}: ${abre} solo comenta lo anterior (en oración aparte o tras punto y coma); únelo a la oración ` +
         'del dato o quítalo si no dice nada nuevo',
+    );
+  }
+  const metodologia = metodologiaDeManual(partes);
+  if (metodologia.total >= 2) {
+    const ejemplos = [
+      ...metodologia.define.map((o) => `«${o.split(/\s+/).slice(0, 4).join(' ')}…»`),
+      ...metodologia.frases.map((f) => `«${f}»`),
+    ].join(', ');
+    avisos.push(
+      `¶${id}: metodología de manual (${ejemplos}); cuenta lo que se hizo en este caso, con los nombres y cifras ` +
+        'que ya trae el documento, y deja el término técnico al final o entre paréntesis («…sin cambiar nada en ' +
+        'el almacén, solo se midió una vez (diseño no experimental, transversal)»)',
     );
   }
   const deManual = partes.filter(arrancaDeManual);
@@ -500,6 +532,7 @@ module.exports = {
   RANGO_DEL_COEFICIENTE,
   COMENTARIO_DEMOSTRATIVO,
   arrancaDeManual,
+  metodologiaDeManual,
   avisosDeCapitulo,
   muletillas,
   VOCABULARIO,

@@ -190,3 +190,23 @@ test('«…, junto con…» cerrando una enumeración y las rayas son molde (Hue
   // El guion corto de los rangos no cuenta.
   assert.deepEqual(c.avisosDeMolde(5, 'El periodo 2020–2024 abarcó cinco cohortes.'), []);
 });
+
+test('metodología de manual: la que Turnitin contaba en el «*%» de ChatGPT (G5) y la contada desde el caso (G6, 0 %)', () => {
+  const g5 =
+    'La investigación fue aplicada porque se orientó a atender una dificultad concreta de la ferretería. Se adoptó ' +
+    'un enfoque cuantitativo, pues la información recogida fue numérica. El diseño fue no experimental, transversal ' +
+    'y de nivel correlacional, ya que las variables no se modificaron.';
+  assert.match(c.avisosDeMolde(16, g5).join('\n'), /metodología de manual/);
+  assert.match(c.rechazoDeMolde(g5, g5), /metodología de manual/);
+  const etica =
+    'La investigación tomó como referencia los principios éticos de Beauchamp y Childress. Durante el estudio se ' +
+    'protegió la identidad de los participantes, quienes brindaron su consentimiento informado.';
+  assert.match(c.avisosDeMolde(20, etica).join('\n'), /metodología de manual/);
+  const g6 =
+    'El trabajo se realizó en la ferretería El Constructor, en La Esperanza, sin cambiar las condiciones en que se ' +
+    'desarrollaban las actividades del negocio, pues la información se obtuvo en un solo periodo (investigación ' +
+    'aplicada, enfoque cuantitativo, diseño no experimental, transversal y correlacional).';
+  assert.deepEqual(c.avisosDeMolde(16, g6), []);
+  // Una sola definición no basta.
+  assert.deepEqual(c.avisosDeMolde(16, 'El enfoque fue cuantitativo y se encuestó a los 30 trabajadores de la tienda.'), []);
+});

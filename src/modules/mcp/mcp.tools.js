@@ -285,7 +285,9 @@ const REGLAS_DE_REDACCION = [
 const REGLAS_DE_HUMANIZAR = [
   'CÓMO HUMANIZAR. Bloques de hasta 10 párrafos, con el modo que eligió el tesista: revisar cada bloque ' +
     '(ANTES y AHORA, guarda solo lo que apruebe); revisar solo el primero y luego guardar seguido; o ' +
-    'hacerlo todo y mostrar resumen y Word al final. Puede cambiar de modo en cualquier momento.',
+    'hacerlo todo y mostrar resumen y Word al final. Puede cambiar de modo en cualquier momento. Al ' +
+    'empezar con un Word subido, confírmale una vez que trabajas con ese (o que suba otro con el enlace de ' +
+    '"subir_mi_documento").',
   '1. Reescribe el párrafo ENTERO, DESDE LA IDEA y UNA SOLA VEZ: qué afirma y en otro orden, ' +
     'el cuerpo también. Ninguna oración puede quedar igual; cambiar una palabra suelta no es reescribir. ' +
     'Salvo las remisiones cortas a tablas y figuras («En la tabla 1 se observan los resultados»), que ' +
@@ -337,6 +339,27 @@ const REGLAS_DE_HUMANIZAR = [
     'las cifras reales del servidor. Los no guardados vuelven a salir. Rehaz lo rechazado o con aviso de ' +
     'oraciones idénticas o de vocabulario, y cambia las muletillas que te señale. Al terminar, comprueba ' +
     'rótulos, cifras y claves, y da "enlace_del_word" y un informe breve. No prometas ningún porcentaje.',
+].join(N);
+
+/**
+ * Lo que ChatGPT mete por su cuenta al humanizar (prueba del 9-dic-2026, mismo
+ * Word que con Claude): 12 punto y coma donde el autor tenía 1, siete cierres
+ * «…, resultado que…», las recomendaciones con su «Se recomienda» de siempre y
+ * un 10 % menos de texto. Y no rehacía lo que el servidor le avisaba. Solo se
+ * le manda a ChatGPT; con él esos moldes se rechazan al guardar.
+ */
+const REGLAS_PARA_CHATGPT = [
+  'ADEMÁS, EN ESTE ASISTENTE (el servidor RECHAZA el párrafo que no las cumpla, y lo rechazado no se ' +
+    'guarda: rehazlo y vuelve a mandarlo, no se lo expliques al tesista como algo justificado):',
+  '· Punto y coma: como mucho uno cada tres párrafos. Une las ideas con punto y seguido o con «y», ' +
+    '«pero», «porque».',
+  '· Nada de rematar con «…, resultado que…», «…, dato que…», «…, aporte que…», «…, situación que…».',
+  '· Mismo largo que el original: no resumas ni quites detalles (rechazo si queda un 25 % más corto).',
+  '· Conclusiones y recomendaciones: ninguna empieza como en el original («Se recomienda a los…»); di ' +
+    'quién hace qué y cómo, sin volver a contar el resultado.',
+  '· Fuera: relleno de cierre («sostenible e integral», «cada vez más competitivo y cambiante», «de forma ' +
+    'integral»), la explicación del coeficiente («de -1 a +1», «cercanos a 1»: se puede quitar, sus cifras ' +
+    'no cuentan) y el «…confirma la hipótesis» después de haber dado el dato.',
 ].join(N);
 
 /**
@@ -4366,6 +4389,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
     const reglas =
       (rojo ? `${REGLAS_DEL_ROJO}${N}${N}` : '') +
       `${similitud ? REGLAS_DE_SIMILITUD : REGLAS_DE_HUMANIZAR}${N}${N}` +
+      (cliente === 'chatgpt' ? `${REGLAS_PARA_CHATGPT}${N}${N}` : '') +
       (leido.voz?.length > 0
         ? `VOZ DEL AUTOR (párrafos suyos; imita esto):${N}${leido.voz.map((v) => `> ${v}`).join(N)}${N}${N}`
         : '');
@@ -4703,33 +4727,29 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
     'humanizar_mi_documento',
     {
       title: 'Guardar los párrafos humanizados del documento subido',
+      // En tono de manual, no de órdenes: ChatGPT mostraba «Instrucción sospechosa» en rojo al
+      // pedir permiso con la descripción anterior, que mandaba al modelo cómo trabajar (9-dic-2026).
+      // El cómo trabajar va en la respuesta de "ver_lo_marcado".
       description:
-        'Guarda el texto humanizado de párrafos del Word que el tesista SUBIÓ, leído con ' +
-        '"ver_mi_documento". Manda cada párrafo con su número y su texto NUEVO completo. ' +
-        'SOLO PARA EL WORD SUBIDO: para humanizar lo que está guardado en el método, lee el ' +
-        'capítulo con "ver_capitulo" ("texto": true), reescríbelo y guárdalo con ' +
-        '"guardar_capitulo"; no le mandes descargar su Word para volver a subirlo aquí. ' +
-        'Al humanizar, trabaja en bloques de hasta 10 párrafos de "ver_lo_marcado", según el modo elegido: ' +
-        'revisar cada bloque con el antes y el ahora y guardar solo lo que apruebe; revisar solo el primero ' +
-        'y después guardar seguido; o hacerlo todo y revisar al final. Relee cada bloque aunque no lo ' +
-        'enseñes y confirma una línea por bloque guardado. Al empezar, si ya hay un Word subido, confírmale una vez ' +
-        'que trabajas con ese (o que suba uno nuevo con el enlace de "subir_mi_documento"). ' +
-        'El Word subido no se sobrescribe: el servidor escribe los párrafos nuevos al descargarlo, ' +
-        'con el mismo estilo de párrafo, la misma letra, y las cursivas y notas al pie de las ' +
-        'palabras que siguen. Reglas que el servidor comprueba y por las que rechaza el párrafo: ' +
-        'las cifras y los años no cambian; lo que va entre comillas se copia tal cual; los ' +
-        'apellidos citados siguen ahí; no se añaden corchetes ni avisos; un párrafo [citado] trae ' +
-        'EXACTAMENTE las mismas marcas [AR…] y [FALTA FUENTE], cada una con su afirmación, y uno sin ' +
-        'citas no trae marcas. Títulos, tablas, rótulos, referencias y párrafos [no se reescribe] ' +
-        'no se aceptan. SIRVE TAMBIÉN PARA MEJORAR LA REDACCIÓN O LEVANTAR UNA OBSERVACIÓN del ' +
-        'asesor en un párrafo, con las mismas reglas. CITAS DE ZOTERO O MENDELEY: copia cada una ' +
-        'TAL CUAL sale en "ver_mi_documento" («[1]», «(Tinto, 1975)») detrás de su afirmación; el ' +
-        'campo vuelve ahí intacto, y un párrafo que pierde una se rechaza. En IEEE, si cambia el ' +
-        'orden de las citas, dile que en Word pulse Refresh en la pestaña de Zotero para renumerar. ' +
-        'Para PARTIR un párrafo largo en dos (solo si el tesista lo aprobó), pon ' +
-        '[APARTE] donde va el corte. Para devolver párrafos a su texto original, pásalos en ' +
-        '"deshacer". Hasta 40 párrafos por llamada. Cuando termine el bloque, dale su Word con ' +
-        '"enlace_del_word".',
+        'Guarda el texto nuevo de párrafos del Word que el tesista subió (el que muestra ' +
+        '"ver_mi_documento"), para humanizarlo, mejorar su redacción o levantar una observación. ' +
+        'Recibe cada párrafo con su número y su texto completo, hasta 40 por llamada, y en ' +
+        '"deshacer" los números de los que vuelven a su texto original. El Word subido no se ' +
+        'sobrescribe: el servidor escribe los párrafos nuevos al descargarlo con "enlace_del_word", ' +
+        'con el mismo estilo, letra, cursivas y notas al pie. ' +
+        'Qué rechaza: un párrafo que cambia cifras o años, lo que va entre comillas o los apellidos ' +
+        'citados; que añade corchetes o avisos; que pierde o añade marcas de cita [AR…] o [FALTA FUENTE], ' +
+        'o citas de Zotero y Mendeley («[1]», «(Tinto, 1975)»), que se copian tal cual junto a su ' +
+        'afirmación; y títulos, tablas, rótulos, referencias o párrafos marcados [no se reescribe]. ' +
+        'Un párrafo se parte en dos con [APARTE] donde va el corte. ' +
+        'Qué devuelve: los guardados, los rechazados con su motivo, avisos sobre el estilo y las ' +
+        'muletillas de todo lo humanizado. ' +
+        'Se usa por bloques de hasta 10 párrafos, según el modo elegido por el tesista: revisar cada ' +
+        'bloque y guardar solo lo que apruebe, revisar el primero y guardar seguido, o hacerlo todo y ' +
+        'revisar al final. Un Word distinto se sube con el enlace de "subir_mi_documento". ' +
+        'Es SOLO PARA EL WORD SUBIDO: el texto guardado en el método se lee con "ver_capitulo" y se ' +
+        'guarda con "guardar_capitulo", sin descargar ni volver a subir nada. En IEEE, si cambia el orden de las citas, el tesista pulsa Refresh en la ' +
+        'pestaña de Zotero de su Word para renumerar.',
       inputSchema: fromJsonSchema({
         type: 'object',
         properties: {
@@ -4771,7 +4791,10 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
       }
 
       try {
-        const r = await documentoService.humanizar(licencia.user.id, licencia.productCode, parrafos, deshacer);
+        // Con ChatGPT los moldes se rechazan: los avisos no los corregía (prueba del 9-dic-2026).
+        const r = await documentoService.humanizar(licencia.user.id, licencia.productCode, parrafos, deshacer, {
+          estricto: cliente === 'chatgpt',
+        });
         if (!r) {
           return texto(
             'No hay ningún documento subido, así que no se ha guardado nada. Llama a ' +

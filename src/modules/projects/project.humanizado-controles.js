@@ -222,6 +222,68 @@ function avisosDeMolde(id, nuevo) {
   return avisos;
 }
 
+/** «…, resultado que vincula…», «…, dato que señala…»: el cierre con que ChatGPT remata las oraciones. */
+const CIERRE_CON_QUE =
+  /,\s+(?:resultado|dato|aporte|situación|problema|hallazgo|valor|valores|aspecto|hecho|cifra|porcentaje)\s+que\s/giu;
+
+/** «Primera:», «2.», «a)»: el ordinal de una conclusión o recomendación. */
+const ORDINAL = /^\s*(?:(?:primer[oa]?|segund[oa]|tercer[oa]?|cuart[oa]|quint[oa]|sext[oa]|séptim[oa]|octav[oa])\s*[:.-]|\d+[.)-]|[a-h]\))\s*/iu;
+
+const primerasPalabras = (texto, n) =>
+  String(texto)
+    .replace(ORDINAL, '')
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => w.replace(/[^\p{L}\p{N}]/gu, ''))
+    .filter(Boolean)
+    .slice(0, n)
+    .join(' ');
+
+const veces = (texto, re) => (String(texto).match(re) ?? []).length;
+
+/**
+ * Lo que con ChatGPT se rechaza en vez de avisar (9-dic-2026): en la prueba
+ * recibió los avisos de molde, no corrigió ninguno y se los contó al tesista
+ * como justificados. Devuelve el motivo, o null si el párrafo pasa.
+ *
+ * Con Claude siguen siendo avisos: él sí los corrige.
+ */
+function rechazoDeMolde(original, nuevo) {
+  const antes = String(original);
+  const texto = String(nuevo);
+  const moldes = avisosDeMolde('x', texto).map((a) => a.replace(/^¶x:\s*/, ''));
+  if (moldes.length > 0) return `${moldes.join('; ')}. Corrígelo y vuelve a mandarlo`;
+
+  const puntoYComa = veces(texto, /;/g);
+  if (puntoYComa > Math.max(1, veces(antes, /;/g))) {
+    return (
+      `lleva ${puntoYComa} punto y coma: une las ideas con punto y seguido o con «y», «pero», «porque»; ` +
+      'como mucho uno cada tres párrafos'
+    );
+  }
+  const cierres = veces(texto, CIERRE_CON_QUE);
+  if (cierres > veces(antes, CIERRE_CON_QUE)) {
+    return (
+      'remata con «…, resultado que…» / «…, dato que…» / «…, aporte que…»: ese cierre delata; ' +
+      'termina la oración en el dato o empieza otra que diga algo nuevo'
+    );
+  }
+  const largoAntes = antes.replace(/\s+/g, '').length;
+  const largoDespues = texto.replace(/\s+/g, '').length;
+  if (largoAntes >= 200 && largoDespues < largoAntes * 0.75) {
+    return (
+      `quedó un ${Math.round(100 - (100 * largoDespues) / largoAntes)} % más corto que el original: humanizar no ` +
+      'es resumir; reescribe todas las ideas, con su detalle'
+    );
+  }
+  const n = 4;
+  const abre = primerasPalabras(texto, n);
+  if (ORDINAL.test(antes) && abre.split(' ').length === n && abre === primerasPalabras(antes, n)) {
+    return `empieza igual que el original («${abre}…»): que esta conclusión o recomendación entre de otra forma`;
+  }
+  return null;
+}
+
 /** Los números con decimales que dice un párrafo: «0,736», «45,2». */
 // «0,000» y «0,05» salen en cada contraste y no cuentan como dato repetido.
 const decimales = (texto) =>
@@ -369,7 +431,9 @@ module.exports = {
   cuantas,
   avisosDelParrafo,
   avisosDeMolde,
+  rechazoDeMolde,
   avisosDeConjunto,
+  RANGO_DEL_COEFICIENTE,
   avisosDeCapitulo,
   muletillas,
   VOCABULARIO,

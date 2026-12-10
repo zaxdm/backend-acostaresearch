@@ -696,13 +696,18 @@ async function citarEnSuTurno(userId, productCode, marcados) {
  * `citar`. Mandar el texto del Word tal cual, o pedirlo en `deshacer`, lo
  * devuelve a como estaba.
  */
-function humanizar(userId, productCode, cambios, deshacer) {
+function humanizar(userId, productCode, cambios, deshacer, opciones = {}) {
   return enSerie(claveDelDocumento(userId, productCode), () =>
-    humanizarEnSuTurno(userId, productCode, cambios ?? [], deshacer ?? []),
+    humanizarEnSuTurno(userId, productCode, cambios ?? [], deshacer ?? [], opciones),
   );
 }
 
-async function humanizarEnSuTurno(userId, productCode, cambios, deshacer) {
+/**
+ * `{ estricto: true }` (ChatGPT): los moldes que a Claude se le avisan aquí se
+ * rechazan, porque ChatGPT recibía los avisos y no corregía ninguno (prueba del
+ * 9-dic-2026). Ver `controles.rechazoDeMolde`.
+ */
+async function humanizarEnSuTurno(userId, productCode, cambios, deshacer, { estricto = false } = {}) {
   const cargado = await cargar(userId, productCode);
   if (!cargado) return null;
 
@@ -802,6 +807,14 @@ async function humanizarEnSuTurno(userId, productCode, cambios, deshacer) {
       const lejos = exigente.motivo(parrafo.texto, limpio, { intocables, halladas: cruceSimilitud.get(id).tramos });
       if (lejos) {
         rechazar(lejos);
+        continue;
+      }
+    }
+
+    if (estricto) {
+      const molde = controles.rechazoDeMolde(parrafo.texto, limpio);
+      if (molde) {
+        rechazar(molde);
         continue;
       }
     }

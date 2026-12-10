@@ -65,3 +65,63 @@ test('un párrafo limpio no lleva avisos de molde', () => {
   );
   assert.deepEqual(c.avisosDeConjunto([[1, 'Uno.'], [2, 'Dos.']]), []);
 });
+
+// ── ChatGPT: lo que se rechaza en vez de avisar (9-dic-2026) ─────────────────
+
+const { comprobarReescritura } = require('../src/modules/projects/project.reescritura');
+
+const RESULTADO =
+  'En la Tabla 3 se muestra que la gestión de inventarios y la rentabilidad mantienen una relación positiva y ' +
+  'significativa, con un coeficiente Rho de Spearman de 0,736 y un p valor de 0,000, menor a 0,05. Con este ' +
+  'resultado se rechaza la hipótesis nula y se acepta la hipótesis alterna de la investigación.';
+
+test('ChatGPT: rechaza los moldes, el punto y coma de más y el cierre «…, resultado que…»', () => {
+  assert.match(
+    c.rechazoDeMolde('Las empresas buscan crecer.', 'Las empresas buscan un crecimiento sostenible e integral.'),
+    /relleno de cierre/,
+  );
+  const conPuntoYComa =
+    'La relación fue positiva y significativa; el Rho de Spearman fue de 0,736 y el p valor de 0,000; con ese ' +
+    'resultado se rechaza la hipótesis nula y se acepta la alterna de la investigación, menor a 0,05 en la Tabla 3.';
+  assert.match(c.rechazoDeMolde(RESULTADO, conPuntoYComa), /punto y coma/);
+  const conCierre =
+    'En la Tabla 3 la gestión de inventarios y la rentabilidad se relacionan de forma positiva y significativa ' +
+    '(Rho de Spearman 0,736, p valor 0,000, menor a 0,05), resultado que lleva a rechazar la hipótesis nula y ' +
+    'a aceptar la hipótesis alterna de la investigación.';
+  assert.match(c.rechazoDeMolde(RESULTADO, conCierre), /resultado que/);
+});
+
+test('ChatGPT: rechaza el párrafo recortado y la recomendación que empieza como la original', () => {
+  assert.match(
+    c.rechazoDeMolde(RESULTADO, 'La Tabla 3 da Rho 0,736 y p 0,000, menor a 0,05; se acepta la hipótesis alterna.'),
+    /más corto que el original/,
+  );
+  const original = 'Primera: Se recomienda a los directivos de la ferretería implementar un sistema de inventarios.';
+  assert.match(
+    c.rechazoDeMolde(original, 'Primera: Se recomienda a los directivos de la empresa poner en marcha un sistema de control.'),
+    /empieza igual que el original/,
+  );
+  assert.equal(
+    c.rechazoDeMolde(original, 'Primera: Los directivos de la ferretería pueden implantar un kárdex digital este año.'),
+    null,
+  );
+});
+
+test('ChatGPT: un buen párrafo pasa', () => {
+  const bueno =
+    'La Tabla 3 muestra que, en la ferretería, gestionar mejor los inventarios va de la mano de una rentabilidad ' +
+    'más alta: el Rho de Spearman fue de 0,736 con un p valor de 0,000, por debajo de 0,05, de modo que se rechaza ' +
+    'la hipótesis nula y se acepta la hipótesis alterna planteada en la investigación.';
+  assert.equal(c.rechazoDeMolde(RESULTADO, bueno), null);
+});
+
+test('la frase de manual «de -1 a +1» se puede quitar sin que falten cifras', () => {
+  const original =
+    'Se aplicó el Rho de Spearman con un nivel de significancia de 0,05; este coeficiente va de -1 a +1, y sus ' +
+    'valores cercanos a 1 señalan una correlación positiva fuerte.';
+  assert.equal(comprobarReescritura(original, 'Para contrastar las hipótesis se usó el Rho de Spearman, con una significancia de 0,05.'), null);
+  // Otras cifras siguen protegidas.
+  assert.match(comprobarReescritura(original, 'Se usó el Rho de Spearman, con significancia de 0,01.'), /falta la cifra «0,05»/);
+  // Y dejarla también vale.
+  assert.equal(comprobarReescritura(original, `${original} `), null);
+});

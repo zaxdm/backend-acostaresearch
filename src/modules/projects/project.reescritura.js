@@ -737,6 +737,19 @@ function reescribir(buffer, reescritos) {
 // ── Lo que el texto nuevo no puede cambiar ─────────────────────────────────
 
 const CIFRAS = /\d+(?:[.,]\d+)*/g;
+
+/**
+ * «va de -1 a +1», «valores cercanos a 1»: cómo funciona el coeficiente, no un
+ * dato del estudio. Sus cifras no cuentan, para que se pueda quitar esa frase
+ * de manual (9-dic-2026: el aviso pedía quitarla y la regla de cifras lo
+ * rechazaba, así que ChatGPT la dejaba enredada para conservar los «1»).
+ */
+const CIFRAS_DE_MANUAL = [
+  new RegExp(require('./project.humanizado-controles').RANGO_DEL_COEFICIENTE.source, 'giu'),
+  /cercan[oa]s?\s+a\s+[+-]?\s?1(?:[.,]0+)?(?!\d|[.,]\d)/giu,
+];
+const sinCifrasDeManual = (texto) => CIFRAS_DE_MANUAL.reduce((t, re) => t.replace(re, ' '), String(texto));
+
 const COMILLAS = /«([^»]+)»|“([^”]+)”|"([^"]+)"/g;
 const CORCHETES = /\[[^\]\n]*\]/g;
 const CITA_ENTRE_PARENTESIS = /\(([^()]*\b(?:19|20)\d{2}[a-z]?\b[^()]*)\)/g;
@@ -774,8 +787,8 @@ function comprobarReescritura(original, nuevo, { cifras = true } = {}) {
   const limpio = documento.sinMarcas(String(nuevo).replace(APARTE, ' '));
 
   if (cifras) {
-    const antes = contar(original.match(CIFRAS) ?? []);
-    const despues = contar(limpio.match(CIFRAS) ?? []);
+    const antes = contar(sinCifrasDeManual(original).match(CIFRAS) ?? []);
+    const despues = contar(sinCifrasDeManual(limpio).match(CIFRAS) ?? []);
     for (const [cifra, n] of antes) {
       if ((despues.get(cifra) ?? 0) < n) return `falta la cifra «${cifra}» del original: las cifras y los años no se cambian`;
     }

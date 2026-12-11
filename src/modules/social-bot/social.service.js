@@ -67,7 +67,8 @@ function pedidoComentario(d) {
   // En Instagram llega el usuario (@algo), no el nombre: mejor no usarlo como saludo.
   const quien = d.canal === 'facebook' && d.nombre ? `Se llama «${String(d.nombre).slice(0, 60)}»: puedes saludarla por su primer nombre. ` : '';
   return `[Comentario público] La persona comentó «${d.texto}» en nuestra publicación${post}. `
-    + 'Escríbele por mensaje privado el primer mensaje de venta (paso 1, sin precio) del producto del que trata la publicación. '
+    + 'Escríbele por mensaje privado el primer mensaje de venta (paso 1, sin precio) del producto del que trata la publicación: una frase, el video y la pregunta, máximo 30 palabras sin contar el enlace. '
+    + 'Empieza directo con el mensaje, sin etiquetas como «Mensaje privado:». '
     + 'Si el comentario no pide información ni muestra interés (una queja, un insulto, algo personal o sin relación), responde solo [[PERSONA]]. '
     + 'Después del mensaje privado, en una línea aparte, escribe [[PUBLICO]] y la respuesta que quedará en público bajo su comentario: '
     + 'una o dos frases cortas (máximo 150 caracteres) que respondan a lo que escribió y digan que le escribimos por mensaje privado. '
@@ -111,7 +112,9 @@ async function atender(d) {
         sistema: sistema({ planes, appUrl: env.APP_URL, pruebas: false }),
         mensajes: [{ rol: 'usuario', texto: pedidoComentario(d) }], maxTokens: 600,
       });
-      const [privado, publico = ''] = generado.texto.split('[[PUBLICO]]');
+      const [crudo, publico = ''] = generado.texto.split('[[PUBLICO]]');
+      // Gemini a veces rotulaba «Mensaje privado:» (11-dic-2026); eso no se le envía al cliente.
+      const privado = crudo.replace(/^\s*\**\s*mensaje privado\s*\**\s*:\s*\**/i, '');
       const limpio = limpiarTexto(privado, env.APP_URL);
       const humano = !limpio.nada && (limpio.humano || !limpio.texto || generado.texto.includes('[[PERSONA]]'));
       respuesta = resultado(limpio.texto.slice(0, 4000), { humano, estado: 'comentario', publico: humano ? '' : limpiarAviso(publico) });

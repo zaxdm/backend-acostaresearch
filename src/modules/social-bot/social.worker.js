@@ -120,9 +120,10 @@ function crearWorker({ db, engine, transport, config, ahora = () => new Date(), 
     });
   }
 
-  async function conocido(c, e) {
-    if (await db.socialContactoGuardado.findUnique({ where: { cuenta_contacto: { cuenta: e.cuenta, contacto: e.contacto } } })) return true;
-    return Boolean(await db.socialTrabajo.findFirst({ where: { conversacionId: c.id, autor: 'ADMIN', estado: 'ENVIADO' }, select: { id: true } }));
+  // Quien escribe después de un mensaje del equipo vuelve al bot pasado el turno de 2 h (decisión del
+  // usuario, 11-dic-2026); los que escriben como conocidos los deriva la IA con [[PERSONA]].
+  async function conocido(e) {
+    return e.canal === 'whatsapp' && Boolean(await db.socialContactoGuardado.findUnique({ where: { cuenta_contacto: { cuenta: e.cuenta, contacto: e.contacto } } }));
   }
   // Altas y bajas de la agenda del WhatsApp Business.
   async function contactos(lista) {
@@ -177,11 +178,10 @@ function crearWorker({ db, engine, transport, config, ahora = () => new Date(), 
           await db.socialConversacion.update({ where: { id: c.id }, data: { humano: true, humanoHasta: null } });
           return await finalizar(t, 'HUMANO', 'Adjunto: necesita atención del equipo.');
         }
-        // WhatsApp: a quien está en la agenda del 923 o ya habló con alguien del equipo, el bot no le
-        // responde; la conversación queda con el equipo y no vuelve sola al bot (11-dic-2026).
-        if (t.autor === 'CLIENTE' && e.canal === 'whatsapp' && e.tipo === 'privado' && await conocido(c, e)) {
+        // A quien está en la agenda del 923 el bot no le responde: queda con el equipo y no vuelve sola (11-dic-2026).
+        if (t.autor === 'CLIENTE' && e.tipo === 'privado' && await conocido(e)) {
           await db.socialConversacion.update({ where: { id: c.id }, data: { humano: true, humanoHasta: null } });
-          return await finalizar(t, 'HUMANO', 'Contacto guardado o ya atendido por el equipo: el bot no responde.');
+          return await finalizar(t, 'HUMANO', 'Contacto guardado en la agenda: el bot no responde.');
         }
         const publicacion = comentarioDelCliente && transport.publicacion ? await transport.publicacion(e, config(e.canal)) : '';
         const r = await engine.atender({ ...e, ...(publicacion ? { publicacion } : {}), accion: e.tipo === 'privado' && solicitaPrueba(e.texto) ? 'prueba' : 'responder' });

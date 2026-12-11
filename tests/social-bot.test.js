@@ -257,3 +257,9 @@ test('respuestas cortas: tope de 30 palabras y una sola idea (11-dic-2026)', () 
   assert.match(texto, /Máximo 30 palabras/);
   assert.match(texto, /sin alternativas que no pidió/);
 });
+test('comentario: el privado sale sin la etiqueta «Mensaje privado:» y con tope de 30 palabras', async () => {
+  const p = preparar({ generar: () => ({ texto: 'Mensaje privado:  ¡Hola! El Método de Tesis te guía 🎥\n[[PUBLICO]] ¡Gracias! Te escribimos por privado 📩' }) });
+  const r = await p.service.atender({ ...base, tipo: 'comentario', texto: 'Skill' });
+  assert.match(r.texto, /^¡Hola! El Método/);
+  assert.match(p.pedido().mensajes[0].texto, /máximo 30 palabras/);
+});

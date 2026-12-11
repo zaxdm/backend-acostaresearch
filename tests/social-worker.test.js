@@ -348,11 +348,11 @@ test('WhatsApp: a un contacto guardado el bot no le responde y queda con el equi
   assert.equal(p.pensamientos(), 0); assert.equal(p.envios(), 0);
   assert.equal(p.trabajo.estado, 'HUMANO'); assert.equal(p.conversaciones[0].humano, true); assert.equal(p.conversaciones[0].humanoHasta, null);
 });
-test('WhatsApp: si el equipo ya le escribió, el bot no vuelve a responderle', async () => {
+test('WhatsApp: pasado el turno del equipo, a quien ya le escribimos el bot sí le responde', async () => {
   const p = preparar(); conAgenda(p);
   p.trabajos.push({ id: 't0', clave: 'eco0', conversacionId: 'c1', autor: 'ADMIN', estado: 'ENVIADO', texto: 'Hola, te escribe Benicio' });
   await p.worker.procesar(copy(p.trabajo), p.lock());
-  assert.equal(p.pensamientos(), 0); assert.equal(p.trabajo.estado, 'HUMANO');
+  assert.equal(p.pensamientos(), 1); assert.equal(p.trabajo.estado, 'ENVIADO');
 });
 test('WhatsApp: a un número nuevo el bot sí le responde', async () => {
   const p = preparar(); conAgenda(p);
@@ -364,4 +364,10 @@ test('la agenda guarda altas y borra bajas', async () => {
   await p.worker.contactos([{ cuenta: 'wa1', contacto: '51911', nombre: 'Ana' }, { cuenta: 'wa1', contacto: '51922', nombre: 'Luis' }]);
   await p.worker.contactos([{ cuenta: 'wa1', contacto: '51922', nombre: '', quitar: true }]);
   assert.deepEqual([...agenda.keys()], ['wa1|51911']);
+});
+test('Instagram/Messenger: la agenda del 923 no se consulta fuera de WhatsApp', async () => {
+  const p = preparar();
+  p.trabajos.push({ id: 't0', clave: 'eco0', conversacionId: 'c1', autor: 'ADMIN', estado: 'ENVIADO', texto: 'Hola, te escribe Benicio' });
+  await p.worker.procesar(copy(p.trabajo), p.lock());
+  assert.equal(p.pensamientos(), 1); assert.equal(p.trabajo.estado, 'ENVIADO');
 });

@@ -24,6 +24,7 @@ const {
   ordenCompraSchema,
   planDeCorreoSchema,
   cobrarCompraSchema,
+  codigoHuellaSchema,
 } = require('./acostaia.schema');
 const acostaiaService = require('./acostaia.service');
 const acostaiaDatos = require('./acostaia.datos');
@@ -233,6 +234,18 @@ router.post(
   '/conectores/desconectar',
   validate({ body: conectorSchema }),
   asyncHandler(async (req, res) => ok(res, await acostaiaConectores.desconectar(req.body))),
+);
+
+/**
+ * POST /acostaia/codigos/huella — un código del plan «Huella IA · 20 al día»
+ * pedido desde el panel de Epicuro (11-dic-2026). Es el mismo código que crea
+ * /admin aquí (cortesía, se canjea en acostaresearch.com, donde vive el plan);
+ * con correo, le llega el de siempre con «Activar mi acceso».
+ */
+router.post(
+  '/codigos/huella',
+  validate({ body: codigoHuellaSchema }),
+  asyncHandler(async (req, res) => created(res, await acostaiaCompras.codigoHuella(req.body))),
 );
 
 module.exports = router;

@@ -149,6 +149,35 @@ const acostaiaCompras = {
     return acostaiaPlanes.deCorreo(email);
   },
 
+  /**
+   * Un código del plan de Huella IA pedido desde el panel de Epicuro
+   * (11-dic-2026): cortesía, igual que si lo creara /admin. Se apunta a nombre
+   * del administrador de aquí con ese correo, si lo hay. El plan es el de
+   * Huella que esté a la venta (hoy «Huella IA · 20 al día»).
+   */
+  async codigoHuella({ email, nota, creadoPor }) {
+    // eslint-disable-next-line global-require
+    const licenseService = require('../licensing/license.service');
+    const plan = await prisma.plan.findFirst({
+      where: { kind: 'HUELLA', active: true },
+      orderBy: { createdAt: 'asc' },
+      select: { code: true, name: true },
+    });
+    if (!plan) throw new NotFoundError('No hay ningún plan de Huella IA a la venta.');
+    const admin = await prisma.user.findUnique({ where: { email: creadoPor }, select: { id: true, role: true } });
+
+    const resultado = await licenseService.generateCodes({
+      productCode: plan.code,
+      buyerEmail: email ?? null,
+      note: [nota, `desde Epicuro (${creadoPor})`].filter(Boolean).join(' · '),
+      createdById: admin?.role === 'ADMIN' ? admin.id : null,
+      paymentMethod: 'CORTESIA',
+      revisarRepetidos: true,
+    });
+    logger.info({ plan: plan.code, conCorreo: Boolean(email), creadoPor }, 'Código de Huella pedido desde Epicuro');
+    return { codigo: resultado.codes[0], plan: plan.name, enviadoA: resultado.enviadoA ?? null };
+  },
+
   /** La llave pública de Culqi (no protege nada por sí sola), o null si no está activo. */
   pasarela() {
     const culqi = paymentService.listProviders().find((p) => p.code === PASARELA);

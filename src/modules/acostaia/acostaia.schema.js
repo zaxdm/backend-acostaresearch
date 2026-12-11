@@ -114,7 +114,18 @@ const cobrarCompraSchema = z.object({
     .optional(),
 });
 
+/**
+ * Un código de Huella IA pedido desde el panel de Epicuro (11-dic-2026): a quién
+ * se manda (opcional), una nota y qué administrador de Epicuro lo pidió.
+ */
+const codigoHuellaSchema = z.object({
+  email: correoComprador.optional(),
+  nota: z.string().trim().max(200).optional(),
+  creadoPor: z.string().trim().toLowerCase().email().max(255),
+});
+
 module.exports = {
+  codigoHuellaSchema,
   vincularEnlaceSchema,
   buscarVinculoSchema,
   vincularCorreoSchema,

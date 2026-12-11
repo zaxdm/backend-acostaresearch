@@ -466,6 +466,55 @@ async function canjearHuella({ registro, plan, userId }) {
   };
 }
 
+/**
+ * Canjea un código que vende un plan de Epicuro.ai, Estándar o Power
+ * (11-dic-2026). Gemelo de `canjearHuella`: el plan y el cobro se apuntan en la
+ * misma transacción que gasta el código. Epicuro lo ve al preguntar por el
+ * correo (`acostaia.planes.deCorreo`).
+ */
+async function canjearEpicuro({ registro, plan, userId }) {
+  // eslint-disable-next-line global-require
+  const acostaiaPlanes = require('../acostaia/acostaia.planes');
+
+  const epicuro = await licenseRepository.redeemCon({
+    codeId: registro.id,
+    userId,
+    pago: pagoDelCodigo({
+      registro,
+      contrato: { planId: plan.id, priceCents: plan.priceCents },
+      userId,
+    }),
+    entregar: async (tx) => ({ fila: await acostaiaPlanes.entregar({ userId, plan }, tx), enlace: {} }),
+  });
+
+  if (!epicuro) throw codigoInvalido(ERROR_CODES.LICENSE_CODE_USED);
+
+  logger.info({ userId, plan: plan.code, renovada: epicuro.renovada }, 'Código canjeado: plan de Epicuro activado');
+
+  prisma.user
+    .findUnique({ where: { id: userId }, select: { email: true, firstName: true } })
+    .then((usuario) =>
+      usuario?.email
+        ? sendMail({
+            to: usuario.email,
+            ...plantillas.epicuroReady({
+              firstName: usuario.firstName,
+              planName: plan.name,
+              expiresAt: epicuro.expiresAt,
+              via: 'codigo',
+              renovada: epicuro.renovada,
+            }),
+          })
+        : null,
+    )
+    .catch((error) => logger.error({ err: error, userId }, 'No se pudo enviar el correo del canje de Epicuro'));
+
+  return {
+    epicuro: { nivel: epicuro.nivel, expiresAt: epicuro.expiresAt, plan: { code: plan.code, name: plan.name } },
+    renovada: epicuro.renovada,
+  };
+}
+
 /** Mismo mensaje para código inexistente, ya usado o anulado: no se filtra cuál. */
 function codigoInvalido(code = ERROR_CODES.LICENSE_CODE_INVALID) {
   return new AppError('Ese código no es válido o ya se usó.', { statusCode: 400, code });
@@ -584,12 +633,15 @@ function planDeMembresia(productCode) {
   return prisma.plan.findFirst({
     // HUELLA (10-dic-2026): el plan «Huella IA · 20 al día» también se vende por
     // código y, como la membresía, no licencia nada. Ver `canjearHuella`.
-    where: { code: productCode, kind: { in: ['DOCUMENTO', 'HUELLA'] } },
+    // EPICURO (11-dic-2026): los planes Estándar y Power, igual. Ver `canjearEpicuro`.
+    where: { code: productCode, kind: { in: ['DOCUMENTO', 'HUELLA', 'EPICURO'] } },
     select: {
       id: true,
       code: true,
       name: true,
       kind: true,
+      // El nivel de Epicuro (ESTANDAR o POWER): `acostaia.planes.entregar` lo lee de aquí.
+      productCode: true,
       words: true,
       priceCents: true,
       durationDays: true,
@@ -1189,6 +1241,7 @@ const licenseService = {
       producto: membresia?.name ?? contrato.nombre,
       conector: !membresia,
       ...(membresia?.kind === 'HUELLA' && { huella: true }),
+      ...(membresia?.kind === 'EPICURO' && { epicuro: true }),
     };
   },
 
@@ -1237,7 +1290,9 @@ const licenseService = {
         const membresia =
           plan.kind === 'HUELLA'
             ? await canjearHuella({ registro, plan: pactado, userId })
-            : await canjearMembresia({ registro, plan: pactado, userId });
+            : plan.kind === 'EPICURO'
+              ? await canjearEpicuro({ registro, plan: pactado, userId })
+              : await canjearMembresia({ registro, plan: pactado, userId });
         await etiquetarCliente(userId, registro.pais);
         return membresia;
       }

@@ -106,6 +106,15 @@ sustituir('../src/modules/huella/huella.planes', {
   },
 });
 
+// Los planes de Epicuro.ai (11-dic-2026), con el suyo.
+const epicuros = [];
+sustituir('../src/modules/acostaia/acostaia.planes', {
+  entregar: async ({ userId, plan }) => {
+    epicuros.push({ userId, plan });
+    return { id: 'ep-1', userId, nivel: plan.productCode, planCode: plan.code, expiresAt: new Date('2027-01-10T12:00:00Z'), renovada: false };
+  },
+});
+
 sustituir('../src/modules/preparar/preparar.service', {
   prepararParaCompra: async () => preparada,
 });
@@ -297,4 +306,35 @@ test('un código del plan de Huella entrega 20 al día, apunta el cobro y no toc
   assert.equal(canje.llamadas[0].pago.planId, 'plan-huella-20');
   await new Promise((listo) => setImmediate(listo));
   assert.match(correos.at(-1).subject, /Huella IA/);
+});
+
+test('un código de Epicuro Power entrega el plan con su nivel, apunta el cobro y no toca documentos ni Huella', async () => {
+  empezar();
+  epicuros.length = 0;
+  huellas.length = 0;
+  planDeDocumentos = { id: 'plan-epicuro-power', code: 'EPICURO_POWER', productCode: 'POWER', name: 'Epicuro Power', kind: 'EPICURO', priceCents: 8990, durationDays: 30 };
+  registro = codigo({ productCode: 'EPICURO_POWER', amountCents: null, paymentMethod: 'CORTESIA' });
+
+  const r = await licenseService.redeemCode({ userId: 'u1', code: 'ACOSTA-K7P2' });
+
+  assert.equal(r.epicuro.nivel, 'POWER');
+  assert.equal(r.epicuro.plan.code, 'EPICURO_POWER');
+  assert.equal(epicuros.length, 1);
+  assert.equal(epicuros[0].plan.productCode, 'POWER', 'el nivel llega a la entrega');
+  assert.equal(huellas.length, 0);
+  assert.equal(packs.creados.length, 0, 'no crea membresía de documentos');
+  await new Promise((listo) => setImmediate(listo));
+  assert.match(correos.at(-1).subject, /Epicuro\.ai/);
+});
+
+test('la página «Activar mi acceso» dice que el código es de Epicuro y que no trae conector', async () => {
+  empezar();
+  planDeDocumentos = { id: 'plan-epicuro-power', code: 'EPICURO_POWER', productCode: 'POWER', name: 'Epicuro Power', kind: 'EPICURO', priceCents: 8990, durationDays: 30 };
+  registro = codigo({ productCode: 'EPICURO_POWER' });
+
+  const vista = await licenseService.vistaDelCodigo('ACOSTA-K7P2');
+
+  assert.equal(vista.producto, 'Epicuro Power');
+  assert.equal(vista.conector, false);
+  assert.equal(vista.epicuro, true);
 });

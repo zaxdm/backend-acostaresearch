@@ -352,3 +352,19 @@ test('Plantillas: lista solo las aprobadas y envía con sus datos', async () => 
   assert.equal(id, 'wamid.T');
   assert.deepEqual(cuerpo.template.components[0].parameters, [{ type: 'text', text: 'Ana' }]);
 });
+
+test('WhatsApp con nombre de usuario: llega sin número (from_user_id) y se responde por recipient (11-dic-2026)', async () => {
+  const body = wa('messages', {
+    contacts: [{ profile: { name: '', username: 'alverjitaazul' }, user_id: 'PE.13491208655302741918' }],
+    messages: [{ from_user_id: 'PE.13491208655302741918', id: 'wamid.u1', timestamp: '1797025735', type: 'text', text: { body: 'Hola, me podría brindar mas información' } }],
+  });
+  const [e] = extraerEventos(body, config);
+  assert.equal(e.contacto, 'PE.13491208655302741918');
+  assert.equal(e.nombre, '@alverjitaazul');
+  assert.equal(e.texto, 'Hola, me podría brindar mas información');
+  const calls = []; const opts = { token: 'test', fetchImpl: async (url, o) => { calls.push(JSON.parse(o.body)); return ok({ messages: [{ id: 'wa2' }] }); } };
+  await enviar({ canal: 'whatsapp', cuenta: '333', contacto: e.contacto, tipo: 'privado' }, 'Hola', opts);
+  assert.equal(calls[0].recipient, 'PE.13491208655302741918');
+  assert.equal(calls[0].to, undefined);
+  assert.deepEqual(extraerEventos(wa('messages', { messages: [{ from_user_id: 'no válido', id: 'x', type: 'text', text: { body: 'a' } }] }), config), []);
+});

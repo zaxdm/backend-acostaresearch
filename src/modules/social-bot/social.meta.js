@@ -94,6 +94,13 @@ function adjuntoMeta(message) {
   return [...new Set(tipos)].join(' · ');
 }
 
+// Quien activó el nombre de usuario de WhatsApp puede llegar sin número: solo con su identificador
+// de negocio (BSUID, «PE.1349…»). Se envía con `recipient` en vez de `to`.
+// https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids
+const BSUID = /^[A-Z]{2}\.(ENT\.)?[A-Za-z0-9]{1,90}$/;
+const contactoWhatsappValido = (c) => /^\d{5,20}$/.test(c) || BSUID.test(c);
+const destinoWhatsapp = (contacto) => (BSUID.test(cadena(contacto)) ? { recipient: cadena(contacto) } : { to: cadena(contacto) });
+
 function extraerEventos(body, { facebookPageId, instagramAccountId, whatsappPhoneNumberId } = {}) {
   const eventos = [];
   if (body?.object === 'whatsapp_business_account') {
@@ -101,14 +108,17 @@ function extraerEventos(body, { facebookPageId, instagramAccountId, whatsappPhon
     for (const entry of lista(body.entry)) for (const change of lista(entry?.changes)) {
       const value = change?.value;
       if (!value || cadena(value.metadata?.phone_number_id) !== cadena(whatsappPhoneNumberId)) continue;
-      const nombres = new Map(lista(value.contacts).map((c) => [cadena(c.wa_id), cadena(c.profile?.name)]));
+      const nombres = new Map(lista(value.contacts).flatMap((c) => {
+        const nombre = cadena(c.profile?.name) || (c.profile?.username ? `@${cadena(c.profile.username)}` : '');
+        return [[cadena(c.wa_id), nombre], [cadena(c.user_id), nombre]].filter(([k]) => k);
+      }));
       const eco = change.field === 'smb_message_echoes';
       if (!eco && change.field !== 'messages') continue;
       for (const message of lista(eco ? value.message_echoes : value.messages)) {
         // Una reacción (👍 sobre un mensaje) no es un mensaje nuevo: ni el bot ni el equipo la contestan.
         if (message?.type === 'reaction') continue;
-        const contacto = cadena(eco ? message?.to : message?.from);
-        if (!/^\d{5,20}$/.test(contacto) || !message.id) continue;
+        const contacto = cadena(eco ? message?.to || message?.to_user_id : message?.from || message?.from_user_id);
+        if (!contactoWhatsappValido(contacto) || !message.id) continue;
         // Lo que el negocio se manda a sí mismo («Mensaje para ti» del WhatsApp Business) no es un chat.
         if (contacto === cadena(value.metadata?.display_phone_number).replace(/\D/g, '')) continue;
         const prueba = !eco && (message.button?.payload || message.interactive?.button_reply?.id || message.interactive?.list_reply?.id) === 'ACOSTA_PRUEBA';
@@ -223,7 +233,7 @@ async function enviar(evento, texto, { token, version = 'v25.0', facebookPageId,
     segmento(evento.comentarioId);
   } else if (evento.canal === 'whatsapp') {
     endpoint = `${segmento(evento.cuenta)}/messages`;
-    payload = { messaging_product: 'whatsapp', recipient_type: 'individual', to: evento.contacto, type: 'text', text: { preview_url: true, body: texto },
+    payload = { messaging_product: 'whatsapp', recipient_type: 'individual', ...destinoWhatsapp(evento.contacto), type: 'text', text: { preview_url: true, body: texto },
       ...(evento.citaId ? { context: { message_id: cadena(evento.citaId) } } : {}) };
     segmento(evento.contacto);
   } else {
@@ -453,7 +463,7 @@ async function enviarArchivo(evento, { bytes, mime, nombre, texto = '' }, opcion
     if (!mediaId) throw new MetaError('Meta no devolvió el archivo subido.', { permanente: true });
     const contenido = { id: mediaId, ...(texto && tipo !== 'audio' ? { caption: texto.slice(0, 1000) } : {}), ...(tipo === 'document' && nombre ? { filename: cadena(nombre).slice(0, 200) } : {}) };
     const b = await graph('POST', `${segmento(evento.cuenta)}/messages`, { ...opciones, json: {
-      messaging_product: 'whatsapp', recipient_type: 'individual', to: segmento(evento.contacto), type: tipo, [tipo]: contenido,
+      messaging_product: 'whatsapp', recipient_type: 'individual', ...destinoWhatsapp(segmento(evento.contacto) && evento.contacto), type: tipo, [tipo]: contenido,
     } });
     const metaId = cadena(b?.messages?.[0]?.id);
     if (!metaId) throw new MetaError('Meta respondió sin identificador de envío.', { ambiguo: true });
@@ -486,7 +496,7 @@ async function enviarPlantilla(evento, { nombre, idioma, variables = [] }, opcio
   if (evento.canal !== 'whatsapp') throw new MetaError('Las plantillas son solo de WhatsApp.', { permanente: true });
   if (!/^[a-z0-9_]{1,512}$/.test(cadena(nombre)) || !/^[a-zA-Z_]{2,10}$/.test(cadena(idioma))) throw new MetaError('Plantilla no válida.', { permanente: true });
   const b = await graph('POST', `${encodeURIComponent(evento.cuenta)}/messages`, { ...opciones, json: {
-    messaging_product: 'whatsapp', to: cadena(evento.contacto), type: 'template',
+    messaging_product: 'whatsapp', ...destinoWhatsapp(evento.contacto), type: 'template',
     template: { name: nombre, language: { code: idioma },
       ...(variables.length ? { components: [{ type: 'body', parameters: variables.map((v) => ({ type: 'text', text: cadena(v).slice(0, 500) })) }] } : {}) },
   } });

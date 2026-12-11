@@ -422,6 +422,35 @@ function recibirDocumento(req, res, next) {
   });
 }
 
+/** Las observaciones del asesor que llegaron por el enlace del documento: `[datos, { message }]` para `ok`. */
+async function guardarObservaciones(userId, productCode, req) {
+  let guardadas;
+  try {
+    guardadas = await documentoService.subirObservaciones({
+      userId,
+      productCode,
+      buffer: req.body,
+      nombre: decodificar(req.get('X-Nombre-Archivo')),
+    });
+  } catch (error) {
+    if (error instanceof MaterialNoValido) {
+      throw new ValidationError(
+        `No es un reporte de Turnitin y tampoco se pudo leer como observaciones de tu asesor: ${error.message}`,
+      );
+    }
+    throw error;
+  }
+  if (!guardadas) throw new ForbiddenError('Tu licencia no está vigente, así que no se puede guardar el archivo.');
+  return [
+    { observaciones: guardadas },
+    {
+      message:
+        `«${guardadas.nombre}» se guardó como las observaciones de tu asesor.` +
+        (guardadas.hayDocumento ? '' : ' Sube también tu Word (.docx) para que se levanten sobre tu documento.'),
+    },
+  ];
+}
+
 router.get(
   '/documento-enlace/:token',
   asyncHandler(async (req, res) => {
@@ -465,6 +494,10 @@ router.post(
           nombre: decodificar(req.get('X-Nombre-Archivo')),
         });
       } catch (error) {
+        // Un PDF que no es un reporte son las observaciones de su asesor o del jurado (11-dic-2026).
+        if (error instanceof reporteIa.ReporteNoValido && error.noEsReporte) {
+          return ok(res, ...(await guardarObservaciones(userId, productCode, req)));
+        }
         if (error instanceof reporteIa.ReporteNoValido) throw new ValidationError(error.message);
         throw error;
       }

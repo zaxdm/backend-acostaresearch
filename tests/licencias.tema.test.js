@@ -62,6 +62,7 @@ sustituir('../src/modules/licensing/license.service', {
 });
 sustituir('../src/modules/projects/documento.service', {
   aviso: async () => null,
+  fichaDe: async () => null,
   textoParaElTema: async () => documentoSubido,
   ver: async () => (documentoSubido ? { nombre: documentoSubido.nombre, lineas: [], total: 1, primero: 1, ultimo: 1, citados: 0, humanizados: 0, norma: { familia: 'autor', elegida: true, nombre: 'APA 7' }, enRojo: 0, siguiente: null } : null),
 });

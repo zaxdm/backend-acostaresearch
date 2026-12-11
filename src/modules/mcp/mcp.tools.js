@@ -4514,7 +4514,9 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         'ya está guardada en el proyecto: si quiere BAJAR LA SIMILITUD, dile que lo suba ahí y se trabaja ' +
         'solo lo que Turnitin marcó ("ver_lo_marcado" con "similitud"). TAMBIÉN RECIBE EL REPORTE DE IA, el ' +
         'de Turnitin o el de Huella IA (PDF): es OPCIONAL; con él se humaniza de una vez solo lo marcado ' +
-        '("ver_lo_marcado" con "ia"), y sin él, por bloques con "todo" o "rojo".',
+        '("ver_lo_marcado" con "ia"), y sin él, por bloques con "todo" o "rojo". ' +
+        'Y RECIBE LAS OBSERVACIONES DE SU ASESOR O DEL JURADO en PDF (la ficha de revisión, el dictamen): ' +
+        'si quiere LEVANTAR OBSERVACIONES, dile que suba ahí su Word y ese PDF, y léelas con "ver_observaciones".',
       inputSchema: SIN_ARGUMENTOS,
     },
     async () => {
@@ -4538,11 +4540,18 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         (ficha?.reporteIa
           ? ` Y su reporte de IA de ${ficha.reporteIa.fuente === 'huella' ? 'Huella IA' : 'Turnitin'} ` +
             `(${ficha.reporteIa.porcentaje ?? '*'} %).`
+          : '') +
+        (ficha?.observaciones
+          ? ` Y las observaciones de su asesor («${ficha.observaciones.nombre}», del ` +
+            `${fechaCorta(ficha.observaciones.subidoAt)}).`
           : '');
 
       return texto(
         `${hayUno}${reporte}${N}${N}Enlace para subir su Word (.docx, hasta 40 MB) y, si los tiene, sus ` +
-          `reportes en PDF (el de similitud de Turnitin, o el de IA de Turnitin o de Huella IA):${N}${enlace}${N}${N}` +
+          `reportes en PDF (el de similitud de Turnitin, o el de IA de Turnitin o de Huella IA) o las ` +
+          `observaciones de su asesor en PDF:${N}${enlace}${N}${N}` +
+          'Para LEVANTAR OBSERVACIONES, dile que suba su Word y el PDF de las observaciones; cuando avise que ' +
+          `los subió, llama a "ver_observaciones".${N}${N}` +
           'Para BAJAR LA SIMILITUD, dile que suba el reporte de similitud (y su Word, si la tesis no está ' +
           'guardada en el proyecto); cuando avise que lo subió, llama a "ver_lo_marcado" con "similitud". ' +
           'Para HUMANIZAR, el reporte de IA es OPCIONAL: si sube el de Turnitin o el de Huella IA, llama a ' +
@@ -4675,6 +4684,10 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
             : `Norma: sin elegir (saldría en ${norma.nombre}). PREGÚNTALE cuál le piden y guárdala con ` +
               '"guardar_avance" (estiloCitas) antes de citar.';
 
+      const observaciones = desde
+        ? null
+        : (await documentoService.fichaDe(licencia.user.id, licencia.productCode))?.observaciones;
+
       const tanda =
         leido.lineas.length > 0
           ? leido.lineas.join(N)
@@ -4693,6 +4706,10 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
           (leido.reporteSimilitud
             ? `Tiene subido su reporte de similitud (${leido.reporteSimilitud.porcentaje ?? '?'} %): para BAJARLA, ` +
               `llama a "ver_lo_marcado" con "reporte": "similitud".${N}`
+            : '') +
+          (observaciones
+            ? `Tiene subidas las observaciones de su asesor («${observaciones.nombre}»): para LEVANTARLAS, ` +
+              `léelas con "ver_observaciones".${N}`
             : '') +
           N +
           `${tanda}${N}${N}` +
@@ -4716,6 +4733,70 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
                 cliente,
               })}`
             : ''),
+      );
+    },
+  );
+
+  // ── Las observaciones de su asesor (11-dic-2026) ─────────────────────────
+  //
+  // Suben por el mismo enlace del documento: un PDF que no es un reporte de
+  // Turnitin se guarda como observaciones. Aquí Claude las lee para levantarlas
+  // una por una sobre el Word subido, con "humanizar_mi_documento".
+  server.registerTool(
+    'ver_observaciones',
+    {
+      title: 'Leer las observaciones de su asesor',
+      description:
+        'Lee las observaciones de su asesor o del jurado (la ficha de revisión, el dictamen) que el tesista ' +
+        'subió en PDF con el enlace de "subir_mi_documento". ÚSALA cuando diga «levanta las observaciones», ' +
+        '«mi asesor me observó», «ya subí las observaciones». Si no hay ninguna subida, dale el enlace de ' +
+        '"subir_mi_documento" para que suba el PDF (y su Word). Si las tiene en foto o en un PDF escaneado, ' +
+        'que las adjunte en el chat. Las observaciones largas salen por partes.',
+      inputSchema: fromJsonSchema({
+        type: 'object',
+        properties: {
+          parte: {
+            type: 'integer',
+            minimum: 1,
+            description: 'La parte que leer. La primera vez, nada: la respuesta dice si hay más.',
+          },
+        },
+        additionalProperties: false,
+      }),
+    },
+    async ({ parte }) => {
+      await licenseService.recordUsage({ licenseId: licencia.id, tool: 'ver_observaciones' });
+      const leidas = await documentoService.verObservaciones(licencia.user.id, licencia.productCode, parte ?? 1);
+      if (!leidas) {
+        return texto(
+          'El tesista no ha subido observaciones. Llama a "subir_mi_documento" y dale el enlace para que suba ' +
+            'el PDF de las observaciones de su asesor y su Word; cuando diga que los subió, vuelve a llamar aquí. ' +
+            'Si las tiene en foto o en un PDF escaneado, que las adjunte en el chat.',
+        );
+      }
+      const ficha = await documentoService.fichaDe(licencia.user.id, licencia.productCode);
+      const documento = ficha
+        ? `Su Word subido: «${ficha.nombre}», del ${fechaCorta(ficha.subidoAt)}.`
+        : 'No hay ningún Word subido. Si su tesis está guardada en el método, las observaciones se levantan ' +
+          'sobre sus capítulos ("ver_capitulo" y "guardar_capitulo"); si la escribió fuera, que suba su Word ' +
+          'con el enlace de "subir_mi_documento".';
+      return texto(
+        `Observaciones: «${leidas.nombre}», subidas el ${fechaCorta(leidas.subidoAt)} · parte ${leidas.parte} de ` +
+          `${leidas.partes}.${N}${documento}${N}${N}` +
+          `${leidas.texto}${N}${N}` +
+          (leidas.parte < leidas.partes
+            ? `SIGUE: lee la parte ${leidas.parte + 1} con "parte": ${leidas.parte + 1} antes de empezar.${N}${N}`
+            : '') +
+          'CÓMO SE LEVANTAN: 1) Hazle una lista corta y numerada de lo que pide su asesor, en palabras ' +
+          'sencillas, y sepárala en lo que corriges tú en el texto y lo que tiene que hacer él en su Word. ' +
+          '2) Lo del texto: busca cada párrafo con "ver_mi_documento", enséñale el antes y el después y, con su ' +
+          'visto bueno, guárdalo con "humanizar_mi_documento", de una observación a la vez. Esa herramienta no ' +
+          'deja cambiar cifras, años, apellidos citados, títulos, tablas ni referencias: eso díselo como cambio ' +
+          'que hace él, con el texto exacto que debe poner. 3) Lo de forma (letra, márgenes, índice, ' +
+          'numeración): dale los pasos en Word; el índice automático se arregla con clic derecho → «Actualizar ' +
+          'campos» → «Actualizar toda la tabla». 4) No inventes datos, fuentes ni resultados que el asesor ' +
+          'pida y él no tenga: díselo como pendiente suyo. 5) Al terminar, dale su Word con "enlace_del_word" y ' +
+          'un resumen: qué observación se levantó, dónde, y qué le queda por hacer.',
       );
     },
   );

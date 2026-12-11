@@ -395,6 +395,7 @@ function rutaDeDocumento(projectId, que) {
     reescritos: 'documento-reescritos.json',
     reporteIa: 'documento-reporte-ia.json',
     reporteSimilitud: 'documento-reporte-similitud.json',
+    observaciones: 'documento-observaciones.json',
     voz: 'voz-del-tesista.json',
     humanizados: 'capitulos-humanizados.json',
   };
@@ -468,6 +469,15 @@ async function borrarReporteSimilitud(projectId) {
     throw error;
   }
 }
+
+/**
+ * Las observaciones de su asesor o del jurado que subió en PDF por el mismo
+ * enlace: `{ nombre, subidoAt, texto }`. Null si no subió ninguna.
+ */
+const leerObservaciones = (projectId) => leerJson(rutaDeDocumento(projectId, 'observaciones'));
+
+const guardarObservaciones = (projectId, observaciones) =>
+  escribirJson(rutaDeDocumento(projectId, 'observaciones'), observaciones);
 
 /**
  * Dos o tres párrafos que escribió el tesista sin ayuda: los que Turnitin dio
@@ -621,6 +631,8 @@ module.exports = {
   leerReporteSimilitud,
   guardarReporteSimilitud,
   borrarReporteSimilitud,
+  leerObservaciones,
+  guardarObservaciones,
   leerVoz,
   guardarVoz,
   leerHumanizadosDeCapitulos,

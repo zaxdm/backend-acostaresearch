@@ -995,7 +995,7 @@
   {
     "nombre": "subir_mi_documento",
     "titulo": "Enlace para subir su documento",
-    "descripcion": "Da un ENLACE para que el tesista suba su Word (.docx) al servidor: su artículo escrita por su cuenta FUERA de la plataforma, para citarla o humanizarla. Dice también si ya hay uno subido, cuál y de qué fecha. SOLO PARA UN DOCUMENTO QUE NO ESTÁ EN EL SERVIDOR: lo que ya se guardó con \"guardar_capitulo\" NO se sube aquí; se lee con \"ver_capitulo\" y se descarga con \"enlace_del_word\". NUNCA le pidas que descargue su Word y lo vuelva a subir. ÚSALA cuando no haya ningún documento subido, o cuando al preguntarle diga que quiere trabajar con uno NUEVO en vez del que está en el servidor. Dale el enlace como enlace que se pulsa, sin escribir la dirección, y dile que vuelva a la conversación cuando lo haya subido; entonces léelo con \"ver_mi_documento\". Subir uno nuevo reemplaza al anterior, pero conserva las citas y lo humanizado de los párrafos que sigan igual. EL MISMO ENLACE RECIBE EL REPORTE DE SIMILITUD DE TURNITIN EN PDF, también sin Word si su tesis ya está guardada en el proyecto: si quiere BAJAR LA SIMILITUD, dile que lo suba ahí y se trabaja solo lo que Turnitin marcó (\"ver_lo_marcado\" con \"similitud\"). TAMBIÉN RECIBE EL REPORTE DE IA, el de Turnitin o el de Huella IA (PDF): es OPCIONAL; con él se humaniza de una vez solo lo marcado (\"ver_lo_marcado\" con \"ia\"), y sin él, por bloques con \"todo\" o \"rojo\".",
+    "descripcion": "Da un ENLACE para que el tesista suba su Word (.docx) al servidor: su artículo escrita por su cuenta FUERA de la plataforma, para citarla o humanizarla. Dice también si ya hay uno subido, cuál y de qué fecha. SOLO PARA UN DOCUMENTO QUE NO ESTÁ EN EL SERVIDOR: lo que ya se guardó con \"guardar_capitulo\" NO se sube aquí; se lee con \"ver_capitulo\" y se descarga con \"enlace_del_word\". NUNCA le pidas que descargue su Word y lo vuelva a subir. ÚSALA cuando no haya ningún documento subido, o cuando al preguntarle diga que quiere trabajar con uno NUEVO en vez del que está en el servidor. Dale el enlace como enlace que se pulsa, sin escribir la dirección, y dile que vuelva a la conversación cuando lo haya subido; entonces léelo con \"ver_mi_documento\". Subir uno nuevo reemplaza al anterior, pero conserva las citas y lo humanizado de los párrafos que sigan igual. EL MISMO ENLACE RECIBE EL REPORTE DE SIMILITUD DE TURNITIN EN PDF, también sin Word si su tesis ya está guardada en el proyecto: si quiere BAJAR LA SIMILITUD, dile que lo suba ahí y se trabaja solo lo que Turnitin marcó (\"ver_lo_marcado\" con \"similitud\"). TAMBIÉN RECIBE EL REPORTE DE IA, el de Turnitin o el de Huella IA (PDF): es OPCIONAL; con él se humaniza de una vez solo lo marcado (\"ver_lo_marcado\" con \"ia\"), y sin él, por bloques con \"todo\" o \"rojo\". Y RECIBE LAS OBSERVACIONES DE SU ASESOR O DEL JURADO en PDF (la ficha de revisión, el dictamen): si quiere LEVANTAR OBSERVACIONES, dile que suba ahí su Word y ese PDF, y léelas con \"ver_observaciones\".",
     "esquema": {
       "type": "object",
       "properties": {},
@@ -1017,6 +1017,22 @@
         "solo_marcados": {
           "type": "boolean",
           "description": "true para humanizar: lo resaltado en rojo o, si no hay, toda la prosa aún sin humanizar, con las reglas. La tanda siguiente se pide volviendo a llamar igual, sin \"desde\"."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "nombre": "ver_observaciones",
+    "titulo": "Leer las observaciones de su asesor",
+    "descripcion": "Lee las observaciones de su asesor o del jurado (la ficha de revisión, el dictamen) que el tesista subió en PDF con el enlace de \"subir_mi_documento\". ÚSALA cuando diga «levanta las observaciones», «mi asesor me observó», «ya subí las observaciones». Si no hay ninguna subida, dale el enlace de \"subir_mi_documento\" para que suba el PDF (y su Word). Si las tiene en foto o en un PDF escaneado, que las adjunte en el chat. Las observaciones largas salen por partes.",
+    "esquema": {
+      "type": "object",
+      "properties": {
+        "parte": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "La parte que leer. La primera vez, nada: la respuesta dice si hay más."
         }
       },
       "additionalProperties": false

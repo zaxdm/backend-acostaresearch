@@ -48,6 +48,8 @@ sustituir('../src/modules/projects/project.storage', {
   leerReporteSimilitud: async (id) => disco.get(`${id}:reporteSimilitud`) ?? null,
   guardarReporteSimilitud: async (id, reporte) => disco.set(`${id}:reporteSimilitud`, reporte),
   borrarReporteSimilitud: async (id) => disco.delete(`${id}:reporteSimilitud`),
+  leerObservaciones: async (id) => disco.get(`${id}:observaciones`) ?? null,
+  guardarObservaciones: async (id, o) => disco.set(`${id}:observaciones`, o),
   leerVoz: async (id) => disco.get(`${id}:voz`) ?? null,
   guardarVoz: async (id, v) => disco.set(`${id}:voz`, v),
   borrarDocumento: async (id) =>
@@ -664,4 +666,41 @@ test('sin Huella configurada se guarda igual y no se mide nada', async () => {
   const r = await servicio.humanizar('u1', 'METODO', [{ p: 1, texto: 'Crece.' }]);
   assert.equal(r.guardados, 1);
   assert.equal(r.huella, null);
+});
+
+test('las observaciones del asesor en PDF se guardan, salen en la ficha y se leen por partes (11-dic-2026)', async () => {
+  const { pdfCon } = require('./ayudas/archivos');
+  const lineas = Array.from({ length: 60 }, (_, i) => `Observacion ${i + 1}: corregir el indice y el tamano de letra del capitulo ${i + 1}.`);
+  await servicio.subir({ userId: 'u1', productCode: 'METODO', buffer: docx(TESIS_A), nombre: 'a.docx' });
+
+  const guardadas = await servicio.subirObservaciones({ userId: 'u1', productCode: 'METODO', buffer: pdfCon(lineas), nombre: 'ficha.pdf' });
+  assert.equal(guardadas.nombre, 'ficha.pdf');
+  assert.equal(guardadas.hayDocumento, true);
+
+  const ficha = await servicio.fichaDe('u1', 'METODO');
+  assert.equal(ficha.observaciones.nombre, 'ficha.pdf');
+
+  const leidas = await servicio.verObservaciones('u1', 'METODO');
+  assert.equal(leidas.parte, 1);
+  assert.match(leidas.texto, /Observacion 1: corregir el indice/);
+  // Una parte que no existe da la última, no un error.
+  assert.equal((await servicio.verObservaciones('u1', 'METODO', 99)).parte, leidas.partes);
+});
+
+test('un PDF de observaciones sin texto (escaneado) se rechaza, y sin licencia no se guarda', async () => {
+  const material = require('../src/modules/projects/project.material');
+  await assert.rejects(
+    servicio.subirObservaciones({ userId: 'u1', productCode: 'METODO', buffer: Buffer.from('%PDF-1.4\n%%EOF'), nombre: 'x.pdf' }),
+    material.MaterialNoValido,
+  );
+  conLicencia = [];
+  const { pdfCon } = require('./ayudas/archivos');
+  const r = await servicio.subirObservaciones({
+    userId: 'u1',
+    productCode: 'METODO',
+    buffer: pdfCon(Array.from({ length: 10 }, () => 'Corregir el planteamiento del problema y sus objetivos.')),
+    nombre: 'f.pdf',
+  });
+  assert.equal(r, null);
+  assert.equal(await servicio.verObservaciones('u1', 'METODO'), null);
 });

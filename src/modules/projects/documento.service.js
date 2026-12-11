@@ -25,6 +25,7 @@ const almacen = require('./project.storage');
 const documento = require('./project.documento');
 const reescritura = require('./project.reescritura');
 const reporteIa = require('./project.reporte-ia');
+const material = require('./project.material');
 const controles = require('./project.humanizado-controles');
 const exigente = require('./project.similitud-exigente');
 const redaccion = require('./redaccion.service');
@@ -301,6 +302,44 @@ async function subirReporteEnSuTurno({ userId, productCode, buffer, nombre }) {
   };
 }
 
+/**
+ * Las observaciones de su asesor o del jurado, en un PDF que no es un reporte
+ * de Turnitin (11-dic-2026). Se guarda su texto para que Claude las levante una
+ * por una sobre el Word subido; unas nuevas reemplazan a las anteriores. Lanza
+ * `MaterialNoValido` si el PDF no tiene texto (escaneado). Null sin licencia.
+ */
+async function subirObservaciones({ userId, productCode, buffer, nombre }) {
+  const texto = await material.textoDe(buffer);
+  const proyecto = await proyectoConLicencia(userId, productCode);
+  if (!proyecto) return null;
+  const observaciones = {
+    nombre: material.nombreSeguro(nombre || 'observaciones.pdf'),
+    subidoAt: new Date().toISOString(),
+    texto,
+  };
+  await enSerie(claveDelDocumento(userId, productCode), () => almacen.guardarObservaciones(proyecto.id, observaciones));
+  return {
+    nombre: observaciones.nombre,
+    subidoAt: observaciones.subidoAt,
+    caracteres: texto.length,
+    hayDocumento: Boolean(await almacen.leerFichaDeDocumento(proyecto.id).catch(() => null)),
+  };
+}
+
+/**
+ * Una parte de las observaciones para Claude: `{ nombre, subidoAt, parte, partes, texto }`.
+ * Null si no subió ninguna.
+ */
+async function verObservaciones(userId, productCode, parte = 1) {
+  const proyecto = await projectRepository.buscar(userId, productCode);
+  if (!proyecto?.id) return null;
+  const guardadas = await almacen.leerObservaciones(proyecto.id).catch(() => null);
+  if (!guardadas) return null;
+  const partes = material.enPartes(guardadas.texto);
+  const n = Math.min(Math.max(1, parte), partes.length);
+  return { nombre: guardadas.nombre, subidoAt: guardadas.subidoAt, parte: n, partes: partes.length, texto: partes[n - 1] };
+}
+
 /** Los párrafos con lo humanizado en vez del texto del Word: contra eso se cruza el reporte de IA. */
 const conTextoVigente = (parrafos, reescritos) => parrafos.map((p) => ({ ...p, texto: textoVigente(p, reescritos) }));
 
@@ -400,6 +439,7 @@ async function fichaDelPanel(proyecto) {
   const reescritos = await almacen.leerReescritosDeDocumento(proyecto.id).catch(() => ({}));
   const similitud = await almacen.leerReporteSimilitud(proyecto.id).catch(() => null);
   const delIa = await reporteIaVigente(proyecto.id);
+  const observaciones = await almacen.leerObservaciones(proyecto.id).catch(() => null);
   return {
     nombre: ficha.nombre,
     subidoAt: ficha.subidoAt,
@@ -409,6 +449,7 @@ async function fichaDelPanel(proyecto) {
     humanizados: Object.keys(reescritos).length,
     reporteSimilitud: fichaDelReporte(similitud),
     reporteIa: fichaDelReporte(delIa),
+    observaciones: observaciones ? { nombre: observaciones.nombre, subidoAt: observaciones.subidoAt } : null,
   };
 }
 
@@ -1108,6 +1149,8 @@ module.exports = {
   aviso,
   subir,
   subirReporte,
+  subirObservaciones,
+  verObservaciones,
   lecturaDelReporte,
   quitar,
   fichaDelPanel,

@@ -339,11 +339,14 @@ async function leer(buffer, { ocr: conOcr = false } = {}) {
     );
   }
   if (!tipo) {
-    throw new ReporteNoValido(
+    const error = new ReporteNoValido(
       'Ese PDF no parece un reporte de Turnitin: no dice «% detectado como IA», «Similitud general» ni ' +
         '«Índice de similitud». ' +
         'En Turnitin, abre la entrega y descarga el reporte de IA o el de similitud en PDF.',
     );
+    // El enlace del documento lo guarda entonces como las observaciones del asesor (11-dic-2026).
+    error.noEsReporte = true;
+    throw error;
   }
 
   // El de Huella IA dice «detectado como IA» como el de Turnitin, pero pinta en otro azul.

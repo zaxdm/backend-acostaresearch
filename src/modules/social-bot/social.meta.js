@@ -109,6 +109,8 @@ function extraerEventos(body, { facebookPageId, instagramAccountId, whatsappPhon
         if (message?.type === 'reaction') continue;
         const contacto = cadena(eco ? message?.to : message?.from);
         if (!/^\d{5,20}$/.test(contacto) || !message.id) continue;
+        // Lo que el negocio se manda a sí mismo («Mensaje para ti» del WhatsApp Business) no es un chat.
+        if (contacto === cadena(value.metadata?.display_phone_number).replace(/\D/g, '')) continue;
         const prueba = !eco && (message.button?.payload || message.interactive?.button_reply?.id || message.interactive?.list_reply?.id) === 'ACOSTA_PRUEBA';
         eventos.push({
           canal: 'whatsapp', cuenta: cadena(whatsappPhoneNumberId), contacto,
@@ -221,13 +223,14 @@ async function enviar(evento, texto, { token, version = 'v25.0', facebookPageId,
     segmento(evento.comentarioId);
   } else if (evento.canal === 'whatsapp') {
     endpoint = `${segmento(evento.cuenta)}/messages`;
-    payload = { messaging_product: 'whatsapp', recipient_type: 'individual', to: evento.contacto, type: 'text', text: { preview_url: true, body: texto } };
+    payload = { messaging_product: 'whatsapp', recipient_type: 'individual', to: evento.contacto, type: 'text', text: { preview_url: true, body: texto },
+      ...(evento.citaId ? { context: { message_id: cadena(evento.citaId) } } : {}) };
     segmento(evento.contacto);
   } else {
     const cuenta = evento.canal === 'instagram' ? facebookPageId : evento.cuenta;
     endpoint = `${segmento(cuenta)}/messages`;
     payload = {
-      recipient: { id: evento.contacto }, message: { text: texto },
+      recipient: { id: evento.contacto }, message: { text: texto, ...(evento.citaId ? { reply_to: { mid: cadena(evento.citaId) } } : {}) },
       ...(evento.canal === 'facebook' ? { messaging_type: 'RESPONSE' } : {}),
     };
     segmento(evento.contacto);
@@ -403,4 +406,93 @@ async function descargarMedia(media, { canal, token, version = 'v25.0', fetchImp
   return { respuesta: r, mime: mime || r.headers.get('content-type') || 'application/octet-stream', largo: Number.isFinite(largo) && largo > 0 ? largo : null };
 }
 
-module.exports = { descargarMedia, firmaValida, extraerEventos, extraerContactos, enviar, publicacion, comentariosRecientes, mensajesRecientes, MetaError, MAX_TEXT, ventanaAbierta };
+// ── Enviar archivos y plantillas desde la app (11-dic-2026) ─────────────────
+const tipoDeMime = (mime) => /^image\/(jpeg|png)$/.test(mime) ? 'image' : /^video\/(mp4|3gpp)$/.test(mime) ? 'video'
+  : /^audio\//.test(mime) ? 'audio' : 'document';
+
+async function graph(metodo, ruta, { token, version = 'v25.0', fetchImpl = fetch, timeoutMs = 60000, json, form } = {}) {
+  if (!token || !/^v\d+\.\d+$/.test(version)) throw new MetaError('Falta configurar el token o la versión de Meta.', { permanente: true });
+  let r; let b;
+  try {
+    r = await fetchImpl(`${GRAPH}/${version}/${ruta}`, {
+      method: metodo,
+      headers: { Authorization: `Bearer ${token}`, ...(json ? { 'Content-Type': 'application/json' } : {}) },
+      ...(json ? { body: JSON.stringify(json) } : form ? { body: form } : {}),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    b = await r.json().catch(() => null);
+  } catch {
+    throw new MetaError('No se pudo confirmar el envío a Meta.', { ambiguo: true });
+  }
+  if (!r.ok || b?.error) {
+    const detalle = cadena(b?.error?.error_user_msg || b?.error?.message).slice(0, 160);
+    throw new MetaError(`Meta rechazó el pedido (HTTP ${r.status}${detalle ? `: ${detalle}` : ''}).`, { status: r.status, code: Number(b?.error?.code) || null, permanente: true });
+  }
+  return b;
+}
+
+/**
+ * Envía un archivo (foto, video, audio o documento). WhatsApp: lo sube a Meta y manda el id.
+ * Messenger: lo manda en la misma petición. Instagram no se ofrece (no está probado).
+ * Devuelve { metaId, tipo, mediaId } (mediaId solo en WhatsApp, para poder verlo después).
+ */
+async function enviarArchivo(evento, { bytes, mime, nombre, texto = '' }, opciones = {}) {
+  const tipo = tipoDeMime(cadena(mime));
+  const archivo = new Blob([bytes], { type: cadena(mime) || 'application/octet-stream' });
+  const segmento = (id) => {
+    if (typeof id !== 'string' || !/^[a-zA-Z0-9_:.-]{1,150}$/.test(id)) throw new MetaError('El identificador del destinatario no es válido.', { permanente: true });
+    return encodeURIComponent(id);
+  };
+  if (evento.canal === 'whatsapp') {
+    const form = new FormData();
+    form.append('messaging_product', 'whatsapp');
+    form.append('type', cadena(mime) || 'application/octet-stream');
+    form.append('file', archivo, cadena(nombre) || 'archivo');
+    const subido = await graph('POST', `${segmento(evento.cuenta)}/media`, { ...opciones, form });
+    const mediaId = cadena(subido?.id);
+    if (!mediaId) throw new MetaError('Meta no devolvió el archivo subido.', { permanente: true });
+    const contenido = { id: mediaId, ...(texto && tipo !== 'audio' ? { caption: texto.slice(0, 1000) } : {}), ...(tipo === 'document' && nombre ? { filename: cadena(nombre).slice(0, 200) } : {}) };
+    const b = await graph('POST', `${segmento(evento.cuenta)}/messages`, { ...opciones, json: {
+      messaging_product: 'whatsapp', recipient_type: 'individual', to: segmento(evento.contacto), type: tipo, [tipo]: contenido,
+    } });
+    const metaId = cadena(b?.messages?.[0]?.id);
+    if (!metaId) throw new MetaError('Meta respondió sin identificador de envío.', { ambiguo: true });
+    return { metaId, tipo, mediaId };
+  }
+  if (evento.canal !== 'facebook') throw new MetaError('En Instagram todavía no se pueden enviar archivos desde la app.', { permanente: true });
+  const form = new FormData();
+  form.append('recipient', JSON.stringify({ id: segmento(evento.contacto) }));
+  form.append('messaging_type', 'RESPONSE');
+  form.append('message', JSON.stringify({ attachment: { type: tipo === 'document' ? 'file' : tipo, payload: { is_reusable: false } } }));
+  form.append('filedata', archivo, cadena(nombre) || 'archivo');
+  const b = await graph('POST', `${segmento(evento.cuenta)}/messages`, { ...opciones, form });
+  const metaId = cadena(b?.message_id);
+  if (!metaId) throw new MetaError('Meta respondió sin identificador de envío.', { ambiguo: true });
+  if (texto) await enviar({ ...evento, tipo: 'privado' }, texto, opciones);
+  return { metaId, tipo, mediaId: null };
+}
+
+/** Plantillas aprobadas de la cuenta de WhatsApp: las únicas que se pueden mandar pasadas 24 h. */
+async function plantillas({ waba, ...opciones }) {
+  if (!/^\d+$/.test(cadena(waba))) throw new MetaError('Falta configurar la cuenta de WhatsApp (SOCIAL_META_WHATSAPP_WABA_ID).', { permanente: true });
+  const b = await graph('GET', `${waba}/message_templates?status=APPROVED&limit=100&fields=name,language,status,category,components`, opciones);
+  return lista(b?.data).filter((t) => t.status === 'APPROVED').map((t) => {
+    const cuerpo = cadena(lista(t.components).find((c) => c?.type === 'BODY')?.text);
+    return { nombre: cadena(t.name), idioma: cadena(t.language), categoria: cadena(t.category), texto: cuerpo, variables: (cuerpo.match(/\{\{\d+\}\}/g) || []).length };
+  });
+}
+
+async function enviarPlantilla(evento, { nombre, idioma, variables = [] }, opciones = {}) {
+  if (evento.canal !== 'whatsapp') throw new MetaError('Las plantillas son solo de WhatsApp.', { permanente: true });
+  if (!/^[a-z0-9_]{1,512}$/.test(cadena(nombre)) || !/^[a-zA-Z_]{2,10}$/.test(cadena(idioma))) throw new MetaError('Plantilla no válida.', { permanente: true });
+  const b = await graph('POST', `${encodeURIComponent(evento.cuenta)}/messages`, { ...opciones, json: {
+    messaging_product: 'whatsapp', to: cadena(evento.contacto), type: 'template',
+    template: { name: nombre, language: { code: idioma },
+      ...(variables.length ? { components: [{ type: 'body', parameters: variables.map((v) => ({ type: 'text', text: cadena(v).slice(0, 500) })) }] } : {}) },
+  } });
+  const metaId = cadena(b?.messages?.[0]?.id);
+  if (!metaId) throw new MetaError('Meta respondió sin identificador de envío.', { ambiguo: true });
+  return metaId;
+}
+
+module.exports = { enviarArchivo, plantillas, enviarPlantilla, tipoDeMime, descargarMedia, firmaValida, extraerEventos, extraerContactos, enviar, publicacion, comentariosRecientes, mensajesRecientes, MetaError, MAX_TEXT, ventanaAbierta };

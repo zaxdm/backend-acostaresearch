@@ -197,4 +197,39 @@ async function purgar() {
     data: { historial: [] },
   });
 }
-module.exports = { atender, modo, purgar, identidad, hash, pedidoComentario, productoDePrueba, aceptaInvitacion };
+/**
+ * «Sugerir respuesta» de la app (11-dic-2026): la IA del bot propone el siguiente mensaje del
+ * equipo con todo el chat, pero no envía nada ni toca la conversación. Lo revisa y envía la persona.
+ */
+async function sugerir(conversacionId) {
+  if (!iaConfigurada()) throw new ConflictError('Falta configurar la IA del bot.');
+  const trabajos = await prisma.socialTrabajo.findMany({
+    where: { conversacionId, estado: { not: 'IGNORADO' } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 30,
+  });
+  const turnos = [];
+  const sumar = (rol, texto) => {
+    if (!texto) return;
+    const ultimo = turnos[turnos.length - 1];
+    if (ultimo?.rol === rol) ultimo.texto = `${ultimo.texto}\n${texto}`;
+    else turnos.push({ rol, texto });
+  };
+  for (const t of trabajos.reverse()) {
+    sumar(t.autor === 'CLIENTE' ? 'usuario' : 'asistente', t.texto);
+    if (t.autor === 'CLIENTE' && t.respuesta) sumar('asistente', t.respuesta);
+  }
+  while (turnos[0]?.rol === 'asistente') turnos.shift();
+  if (!turnos.length) throw new ConflictError('El cliente todavía no escribió nada.');
+  if (turnos[turnos.length - 1].rol === 'asistente') turnos.push({ rol: 'usuario', texto: '(El cliente todavía no contesta. Propón un mensaje corto para retomar la conversación.)' });
+  if (!tope.intentar()) throw new ConflictError('Se alcanzó el límite diario del bot.');
+  const { planes } = await asistente.preciosVigentes();
+  const generado = await generarConRespaldo({
+    modelos: modelosDelBot(), clave: env.SOCIAL_BOT_API_KEY, claveAnthropic: env.SOCIAL_BOT_ANTHROPIC_KEY,
+    sistema: `${sistema({ planes, appUrl: env.APP_URL, pruebas: false })}
+
+AHORA NO HABLAS TÚ CON EL CLIENTE: propones al equipo el mensaje que le enviará. Escribe solo ese mensaje, listo para enviar, con las mismas reglas. Nunca escribas [[NADA]] ni [[PERSONA]].`,
+    mensajes: turnos, maxTokens: 600,
+  });
+  return limpiarTexto(generado.texto, env.APP_URL).texto.slice(0, 1000);
+}
+
+module.exports = { sugerir, atender, modo, purgar, identidad, hash, pedidoComentario, productoDePrueba, aceptaInvitacion };

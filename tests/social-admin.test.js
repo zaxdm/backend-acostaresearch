@@ -50,7 +50,7 @@ async function preparar(t, { humano = false, clienteAt = new Date(), activo = tr
       async count({ where } = {}) { lecturas++; conteos.push(where); return 0; },
       async create({ data }) { trabajos.push(structuredClone(data)); return data; },
       async findFirst({ where }) {
-        return structuredClone(existentes.find((j) => j.id === where.id && j.conversacionId === where.conversacionId && j.autor === where.autor) || null);
+        return structuredClone(existentes.find((j) => j.id === where.id && j.conversacionId === where.conversacionId && (!where.autor || j.autor === where.autor)) || null);
       },
       async findMany({ where = {} } = {}) {
         // Las respuestas encoladas por el panel cuentan como PENDIENTE para la regla de «una privada por comentario».
@@ -272,4 +272,22 @@ test('el aviso de fallos solo cuenta los de los últimos 7 días', async (t) => 
     const dias = (antes - where.updatedAt.gte.getTime()) / 86400000;
     assert.ok(dias > 6.99 && dias < 7.01, `${estado}: ${dias} días`);
   }
+});
+
+test('responder citando: guarda el id del mensaje en Meta y su texto; un mensaje ajeno no se cita', async (t) => {
+  const OTRO = '00000000-0000-4000-8000-000000000009';
+  const p = await preparar(t, { existentes: [{ id: OTRO, conversacionId: ID, autor: 'CLIENTE', texto: '¿Cuánto cuesta?', evento: { tipo: 'privado', evento: 'mid.cliente' } }] });
+  const ruta = `/conversaciones/${ID}/responder`;
+  assert.equal((await p.request(ruta, { method: 'POST', body: { texto: 'S/ 100', citar: OTRO } })).status, 200);
+  assert.equal(p.trabajos[0].evento.citaId, 'mid.cliente');
+  assert.equal(p.trabajos[0].evento.cita, '¿Cuánto cuesta?');
+  assert.equal((await p.request(ruta, { method: 'POST', body: { texto: 'x', citar: ID } })).status, 404);
+  assert.equal((await p.request(ruta, { method: 'POST', body: { texto: 'x', citar: 'nada' } })).status, 422);
+});
+
+test('los contadores y el resumen del día exigen ADMIN y responden', async (t) => {
+  const p = await preparar(t);
+  assert.equal((await p.request('/contadores', { role: 'USER' })).status, 403);
+  assert.equal((await p.request('/resumen', { role: 'USER' })).status, 403);
+  assert.equal((await p.request('/contadores')).status, 200);
 });

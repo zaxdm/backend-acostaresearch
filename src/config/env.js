@@ -37,6 +37,7 @@ const schema = z.object({
   SOCIAL_META_PAGE_TOKEN: vacioComoAusente(z.string()),
   SOCIAL_META_WHATSAPP_ID: vacioComoAusente(z.string().regex(/^\d+$/)),
   SOCIAL_META_WHATSAPP_TOKEN: vacioComoAusente(z.string()),
+  SOCIAL_META_WHATSAPP_WABA_ID: vacioComoAusente(z.string().regex(/^\d+$/)),
   SOCIAL_META_API_VERSION: z.string().regex(/^v\d+\.\d+$/).default('v25.0'),
   SOCIAL_BOT_SECRET: vacioComoAusente(z.string().min(32)),
   SOCIAL_BOT_API_KEY: vacioComoAusente(z.string()),

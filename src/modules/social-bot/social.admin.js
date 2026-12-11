@@ -1,5 +1,6 @@
 'use strict';
-const { Router } = require('express');
+const express = require('express');
+const { Router } = express;
 const { z } = require('zod');
 const { randomUUID } = require('node:crypto');
 const { Readable } = require('node:stream');
@@ -14,7 +15,7 @@ const validate = require('../../middlewares/validate');
 const asyncHandler = require('../../shared/http/asyncHandler');
 const { ok } = require('../../shared/http/apiResponse');
 const { NotFoundError, ConflictError, ValidationError } = require('../../shared/errors/AppError');
-const { hash } = require('./social.service');
+const { hash, sugerir } = require('./social.service');
 const { ventana } = require('./social.worker');
 const params = z.object({ id: z.string().uuid() });
 const router = Router();
@@ -86,8 +87,11 @@ router.get('/conversaciones/:id', validate({ params }), asyncHandler(async (req,
       ? { vigente: comentarioVigente(t.evento, ahora), privado: privados.has(t.evento.comentarioId) } : null;
     const media = t.evento?.media;
     const adjunto = media ? { tipo: media.tipo, nombre: media.nombre || null, mime: media.mime || null } : null;
-    const salida = [{ id: t.id, autor: t.autor, texto: t.texto, envio: t.autor === 'CLIENTE' ? 'RECIBIDO' : t.estado, createdAt: t.createdAt, error: t.error, comentario, adjunto }];
-    if (t.respuesta && t.autor === 'CLIENTE') salida.push({ id: `${t.id}-bot`, autor: 'BOT', texto: t.respuesta, envio: t.estado, createdAt: t.updatedAt, error: t.error });
+    const cita = t.evento?.cita ? { texto: t.evento.cita } : null;
+    const privado = !comentario && t.evento?.tipo === 'privado';
+    const salida = [{ id: t.id, autor: t.autor, texto: t.texto, envio: t.autor === 'CLIENTE' ? 'RECIBIDO' : t.estado, createdAt: t.createdAt, error: t.error, comentario, adjunto, cita,
+      citable: privado && Boolean(t.autor === 'CLIENTE' ? t.evento?.evento : t.metaId) }];
+    if (t.respuesta && t.autor === 'CLIENTE') salida.push({ id: `${t.id}-bot`, autor: 'BOT', texto: t.respuesta, envio: t.estado, createdAt: t.updatedAt, error: t.error, citable: privado && Boolean(t.metaId) });
     return salida;
   });
   // No descartar mensajes que llegaron entre la lectura y el marcado como leído.
@@ -134,11 +138,123 @@ router.patch('/conversaciones/:id/resultado', validate({ params, body: z.object(
   } });
   return ok(res, { resultado, resultadoProducto: resultado === 'COMPRO' ? producto : null });
 }));
+// El mensaje que se cita: su id en Meta y un trozo de su texto para mostrarlo en la app.
+async function citaDe(tx, conversacionId, citar) {
+  const bot = citar.endsWith('-bot');
+  const t = await tx.socialTrabajo.findFirst({ where: { id: citar.slice(0, 36), conversacionId } });
+  const citaId = !t ? null : bot ? t.metaId : t.autor === 'CLIENTE' ? t.evento?.evento : t.metaId;
+  if (!citaId || t.evento?.tipo !== 'privado') throw new NotFoundError('No se puede citar ese mensaje.');
+  const texto = bot ? t.respuesta : t.texto;
+  return { citaId, cita: String(texto || '').slice(0, 200) };
+}
+// Lo que se envía sin pasar por la cola (archivos y plantillas) se guarda ya como ENVIADO.
+async function registrarEnviado(c, { texto, metaId, extra = {} }) {
+  await db.$transaction(async (tx) => {
+    await tx.socialConversacion.updateMany({ where: { id: c.id, humano: false }, data: { humano: true, revision: { increment: 1 } } });
+    const actual = await tx.socialConversacion.findUnique({ where: { id: c.id } });
+    const historial = [...(Array.isArray(actual.historial) ? actual.historial : []), { rol: 'asistente', texto }].slice(-20);
+    const actualizado = await tx.socialConversacion.update({ where: { id: c.id }, data: { humano: true, humanoHasta: turnoEquipo(), noLeidos: 0, lease: null, busyUntil: null, ultimoMensajeAt: new Date(), historial } });
+    const evento = randomUUID();
+    await tx.socialTrabajo.create({ data: {
+      clave: hash('admin', evento), conversacionId: c.id, autor: 'ADMIN', texto, revision: actualizado.revision, estado: 'ENVIADO', metaId,
+      evento: { canal: c.canal, cuenta: c.cuenta, contacto: c.contacto, evento, texto, eco: false, tipo: 'privado', timestamp: new Date().toISOString(), ...extra },
+    } });
+  });
+}
+const metaConfig = (canal) => ({
+  token: canal === 'whatsapp' ? env.SOCIAL_META_WHATSAPP_TOKEN : env.SOCIAL_META_PAGE_TOKEN,
+  version: env.SOCIAL_META_API_VERSION, facebookPageId: env.SOCIAL_META_FACEBOOK_PAGE_ID,
+});
+const deMeta = async (promesa) => {
+  try { return await promesa; } catch (e) {
+    if (e instanceof meta.MetaError) throw new ConflictError(e.message);
+    throw e;
+  }
+};
+const ETIQUETA = { image: '📷 Foto', video: '🎥 Video', audio: '🎵 Audio', document: '📄 Documento' };
+
+// Enviar un archivo: el cuerpo son los bytes; nombre, tipo y texto van en la dirección.
+router.post('/conversaciones/:id/archivo', express.raw({ type: () => true, limit: '16mb' }), validate({ params, query: z.object({
+  nombre: z.string().trim().min(1).max(200), mime: z.string().trim().min(3).max(120), texto: z.string().max(1000).optional(),
+}) }), asyncHandler(async (req, res) => {
+  if (!env.SOCIAL_META_ENABLED) throw new ConflictError('La conexión directa con Meta está apagada.');
+  const c = await buscar(req.params.id);
+  if (!Buffer.isBuffer(req.body) || !req.body.length) throw new ValidationError('No llegó el archivo.');
+  if (!ventana(c.ultimoDelClienteAt, new Date())) throw new ConflictError('No hay una conversación privada abierta en las últimas 24 horas.');
+  const { nombre, mime } = req.query;
+  const texto = (req.query.texto || '').trim();
+  const enviado = await deMeta(meta.enviarArchivo({ canal: c.canal, cuenta: c.cuenta, contacto: c.contacto }, { bytes: req.body, mime, nombre, texto }, metaConfig(c.canal)));
+  const rotulo = `${ETIQUETA[enviado.tipo]}${enviado.tipo === 'document' ? `: ${nombre}` : ''}`;
+  await registrarEnviado(c, {
+    texto: texto ? `${rotulo}\n${texto}` : rotulo, metaId: enviado.metaId,
+    extra: enviado.mediaId ? { media: { id: enviado.mediaId, tipo: enviado.tipo, mime, nombre } } : {},
+  });
+  return ok(res, { estado: 'enviado' });
+}));
+
+router.post('/conversaciones/:id/sugerir', validate({ params }), asyncHandler(async (req, res) => {
+  const c = await buscar(req.params.id);
+  return ok(res, { texto: await sugerir(c.id) });
+}));
+
+router.get('/plantillas', asyncHandler(async (_req, res) => ok(res, await deMeta(meta.plantillas({ ...metaConfig('whatsapp'), waba: env.SOCIAL_META_WHATSAPP_WABA_ID })))));
+router.post('/conversaciones/:id/plantilla', validate({ params, body: z.object({
+  nombre: z.string().regex(/^[a-z0-9_]{1,512}$/), idioma: z.string().regex(/^[a-zA-Z_]{2,10}$/),
+  variables: z.array(z.string().trim().min(1).max(500)).max(10).default([]),
+}).strict() }), asyncHandler(async (req, res) => {
+  if (!env.SOCIAL_META_ENABLED) throw new ConflictError('La conexión directa con Meta está apagada.');
+  const c = await buscar(req.params.id);
+  if (c.canal !== 'whatsapp') throw new ConflictError('Las plantillas son solo de WhatsApp.');
+  const lista = await deMeta(meta.plantillas({ ...metaConfig('whatsapp'), waba: env.SOCIAL_META_WHATSAPP_WABA_ID }));
+  const p = lista.find((x) => x.nombre === req.body.nombre && x.idioma === req.body.idioma);
+  if (!p) throw new NotFoundError('Esa plantilla no está aprobada.');
+  if (p.variables !== req.body.variables.length) throw new ValidationError(`La plantilla pide ${p.variables} dato(s).`);
+  const metaId = await deMeta(meta.enviarPlantilla({ canal: c.canal, cuenta: c.cuenta, contacto: c.contacto }, req.body, metaConfig('whatsapp')));
+  const texto = p.texto.replace(/\{\{(\d+)\}\}/g, (_m, n) => req.body.variables[Number(n) - 1] ?? '');
+  await registrarEnviado(c, { texto: texto || `📋 Plantilla ${p.nombre}`, metaId, extra: { plantilla: p.nombre } });
+  return ok(res, { estado: 'enviado' });
+}));
+
+// Inicio del día en Perú (UTC−5, sin horario de verano).
+function inicioDelDia(ahora = new Date()) {
+  const peru = new Date(ahora.getTime() - 5 * 3600000);
+  return new Date(Date.UTC(peru.getUTCFullYear(), peru.getUTCMonth(), peru.getUTCDate(), 5));
+}
+const CANALES = ['instagram', 'facebook', 'whatsapp'];
+// Los números de los filtros de la app: se cuentan en el servidor, no solo entre los 100 cargados.
+router.get('/contadores', validate({ query: z.object({ canal: z.enum(CANALES).optional() }) }), asyncHandler(async (req, res) => {
+  const canal = req.query.canal || { in: CANALES };
+  const [noLeidos, conmigo, bot] = await Promise.all([
+    db.socialConversacion.count({ where: { canal, noLeidos: { gt: 0 } } }),
+    db.socialConversacion.count({ where: { canal, humano: true, noLeidos: { gt: 0 } } }),
+    db.socialConversacion.count({ where: { canal, humano: false, noLeidos: { gt: 0 } } }),
+  ]);
+  return ok(res, { noLeidos, conmigo, bot });
+}));
+router.get('/resumen', asyncHandler(async (_req, res) => {
+  const desde = inicioDelDia();
+  const hoy = { gte: desde };
+  const [recibidos, personas, bot, equipo, compras, noCompraron, porCanal] = await Promise.all([
+    db.socialTrabajo.count({ where: { autor: 'CLIENTE', createdAt: hoy } }),
+    db.socialTrabajo.findMany({ where: { autor: 'CLIENTE', createdAt: hoy }, distinct: ['conversacionId'], select: { conversacionId: true } }),
+    db.socialTrabajo.count({ where: { autor: 'CLIENTE', estado: 'ENVIADO', updatedAt: hoy, AND: [{ respuesta: { not: null } }, { respuesta: { not: '' } }] } }),
+    db.socialTrabajo.count({ where: { autor: 'ADMIN', createdAt: hoy, estado: { not: 'ERROR' } } }),
+    db.socialConversacion.findMany({ where: { resultado: 'COMPRO', resultadoAt: hoy }, select: { resultadoProducto: true } }),
+    db.socialConversacion.count({ where: { resultado: 'NO_COMPRO', resultadoAt: hoy } }),
+    Promise.all(CANALES.map(async (canal) => [canal, await db.socialConversacion.count({ where: { canal, ultimoDelClienteAt: hoy } })])),
+  ]);
+  const productos = {};
+  for (const x of compras) productos[x.resultadoProducto || 'Otro'] = (productos[x.resultadoProducto || 'Otro'] || 0) + 1;
+  return ok(res, { desde, recibidos, personas: personas.length, bot, equipo, compraron: compras.length, productos, noCompraron, porCanal: Object.fromEntries(porCanal) });
+}));
+
 const cuerpoRespuesta = z.object({
   texto: z.string().trim().min(1).max(1000),
   // Responder a un comentario concreto: por privado (abre el chat) o debajo del comentario.
   comentario: z.string().uuid().optional(),
   via: z.enum(['privado', 'publico']).optional(),
+  // Responder citando un mensaje del chat (el id del mensaje, o <id>-bot para uno del bot).
+  citar: z.string().regex(/^[0-9a-f-]{36}(-bot)?$/).optional(),
 }).strict().refine((b) => !b.comentario === !b.via, { message: 'Indica el comentario y cómo responderlo.' });
 router.post('/conversaciones/:id/responder', validate({ params, body: cuerpoRespuesta }), asyncHandler(async (req, res) => {
   if (!env.SOCIAL_META_ENABLED) throw new ConflictError('La conexión directa con Meta está apagada.');
@@ -161,6 +277,8 @@ router.post('/conversaciones/:id/responder', validate({ params, body: cuerpoResp
       destino = { tipo: req.body.via === 'privado' ? 'respuesta_privada' : 'comentario', comentarioId: original.evento.comentarioId, timestamp: original.evento.timestamp };
     } else if (!ventana(c.ultimoDelClienteAt, new Date())) {
       throw new ConflictError('No hay una conversación privada abierta en las últimas 24 horas.');
+    } else if (req.body.citar) {
+      destino = { ...destino, ...await citaDe(tx, c.id, req.body.citar) };
     }
     await tx.socialConversacion.updateMany({ where: { id: c.id, humano: false }, data: { humano: true, revision: { increment: 1 } } });
     const actualizado = await tx.socialConversacion.update({ where: { id: c.id }, data: { humano: true, humanoHasta: turnoEquipo(), noLeidos: 0, lease: null, busyUntil: null, ultimoMensajeAt: new Date() } });

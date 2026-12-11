@@ -303,3 +303,52 @@ test('descargarMedia: WhatsApp pide la dirección a Meta y la baja con el token;
   const caducado = async () => ({ ok: false, status: 400, json: async () => ({ error: { code: 100 } }) });
   await assert.rejects(descargarMedia({ id: '123' }, { canal: 'whatsapp', token: 'tk', fetchImpl: caducado }), /30 días/);
 });
+
+test('WhatsApp: lo que el negocio se manda a sí mismo no abre un chat', () => {
+  const cuerpo = { object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'smb_message_echoes', value: {
+    metadata: { phone_number_id: '923', display_phone_number: '51 923 095 940' },
+    message_echoes: [{ from: '51923095940', to: '51923095940', id: 'wamid.yo', timestamp: '1797000000', type: 'text', text: { body: 'nota' } },
+      { from: '51923095940', to: '51911222333', id: 'wamid.otro', timestamp: '1797000000', type: 'text', text: { body: 'hola' } }] } }] }] };
+  assert.deepEqual(extraerEventos(cuerpo, { whatsappPhoneNumberId: '923' }).map((e) => e.contacto), ['51911222333']);
+});
+
+test('Citar: WhatsApp manda context y Messenger reply_to', async () => {
+  const cuerpos = [];
+  const fetchImpl = async (_url, o) => { cuerpos.push(JSON.parse(o.body)); return ok(); };
+  await enviar({ canal: 'whatsapp', cuenta: '333', contacto: '51911222333', tipo: 'privado', citaId: 'wamid.A' }, 'Sí', { token: 't', fetchImpl });
+  await enviar({ canal: 'facebook', cuenta: '111', contacto: '999', tipo: 'privado', citaId: 'm_B' }, 'Sí', { token: 't', fetchImpl });
+  assert.deepEqual(cuerpos[0].context, { message_id: 'wamid.A' });
+  assert.deepEqual(cuerpos[1].message.reply_to, { mid: 'm_B' });
+});
+
+test('enviarArchivo: WhatsApp sube el archivo y manda su id; Instagram se rechaza', async () => {
+  const { enviarArchivo, tipoDeMime } = require('../src/modules/social-bot/social.meta');
+  assert.equal(tipoDeMime('image/jpeg'), 'image');
+  assert.equal(tipoDeMime('application/pdf'), 'document');
+  assert.equal(tipoDeMime('audio/ogg'), 'audio');
+  const pedidos = [];
+  const fetchImpl = async (url, o) => {
+    pedidos.push({ url, o });
+    return url.endsWith('/media') ? ok({ id: '777' }) : ok({ messages: [{ id: 'wamid.S' }] });
+  };
+  const r = await enviarArchivo({ canal: 'whatsapp', cuenta: '333', contacto: '51911222333' }, { bytes: Buffer.from('%PDF'), mime: 'application/pdf', nombre: 'guia.pdf', texto: 'Aquí está' }, { token: 't', fetchImpl });
+  assert.deepEqual(r, { metaId: 'wamid.S', tipo: 'document', mediaId: '777' });
+  assert.ok(pedidos[0].o.body instanceof FormData);
+  assert.deepEqual(JSON.parse(pedidos[1].o.body).document, { id: '777', caption: 'Aquí está', filename: 'guia.pdf' });
+  await assert.rejects(enviarArchivo({ canal: 'instagram', cuenta: '1', contacto: '2' }, { bytes: Buffer.from('x'), mime: 'image/jpeg', nombre: 'a.jpg' }, { token: 't', fetchImpl }), /Instagram/);
+});
+
+test('Plantillas: lista solo las aprobadas y envía con sus datos', async () => {
+  const { plantillas, enviarPlantilla } = require('../src/modules/social-bot/social.meta');
+  const lista = await plantillas({ waba: '55', token: 't', fetchImpl: async () => ok({ data: [
+    { name: 'retomar', language: 'es', status: 'APPROVED', category: 'MARKETING', components: [{ type: 'BODY', text: 'Hola {{1}}, ¿pudiste verlo?' }] },
+    { name: 'otra', language: 'es', status: 'PENDING', components: [] },
+  ] }) });
+  assert.deepEqual(lista, [{ nombre: 'retomar', idioma: 'es', categoria: 'MARKETING', texto: 'Hola {{1}}, ¿pudiste verlo?', variables: 1 }]);
+  await assert.rejects(plantillas({ token: 't', fetchImpl: async () => ok({}) }), /WABA/);
+  let cuerpo;
+  const id = await enviarPlantilla({ canal: 'whatsapp', cuenta: '333', contacto: '51911222333' }, { nombre: 'retomar', idioma: 'es', variables: ['Ana'] },
+    { token: 't', fetchImpl: async (_u, o) => { cuerpo = JSON.parse(o.body); return ok({ messages: [{ id: 'wamid.T' }] }); } });
+  assert.equal(id, 'wamid.T');
+  assert.deepEqual(cuerpo.template.components[0].parameters, [{ type: 'text', text: 'Ana' }]);
+});

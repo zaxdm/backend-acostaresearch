@@ -509,7 +509,7 @@ router.post(
       { documento: subido, formato, avance, aparte },
       {
         message:
-          mensajeDeSubida(subido, 'Vuelve a tu conversación y di «ya lo subí».') +
+          mensajeDeSubida(subido, '') +
           (aparte
             ? ' Como no es de tu investigación, se puede humanizar o bajarle la similitud, pero no pasa a tus fases.'
             : avanceService.mensajeDeFasesDesdeElDocumento(avance) + projectService.mensajeDeFormatoDeSuWord(formato)),
@@ -1068,7 +1068,7 @@ function mensajeDeReporte(reporte) {
   const marcados = reporte.hayDocumento
     ? ` ${huella ? 'Huella' : 'Turnitin'} marcó ${reporte.marcados} párrafos de tu documento.`
     : ' Si tu tesis está guardada en tu proyecto, Claude la cruza con tus capítulos; si es un Word aparte, súbelo también.';
-  return `Reporte ${deQue} guardado: ${cuanto}.${marcados} Vuelve a tu conversación y di «ya lo subí».`;
+  return `Reporte ${deQue} guardado: ${cuanto}.${marcados}`;
 }
 
 /** Lo que se le dice al subir el documento, desde el perfil o desde el enlace de Claude. */
@@ -1087,7 +1087,7 @@ function mensajeDeSubida(subido, cierre) {
       : '';
   return (
     `Listo: «${subido.nombre}», ${subido.parrafos} párrafos.${conservadas}${perdidas}${humanizados}` +
-    `${humanizadosPerdidos} ${cierre}`
+    `${humanizadosPerdidos}${cierre ? ` ${cierre}` : ''}`
   );
 }
 

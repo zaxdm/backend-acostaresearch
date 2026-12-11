@@ -246,7 +246,7 @@
   },
   {
     "nombre": "ver_lo_marcado",
-    "titulo": "Lo que marcó Turnitin",
+    "titulo": "Lo que marcó el reporte",
     "descripcion": "PARA BAJAR LA SIMILITUD (\"reporte\": \"similitud\"): devuelve SOLO los párrafos que marcó el reporte de similitud de Turnitin que el tesista subió por el enlace de \"subir_mi_documento\". Los cruza con su Word subido o, si no subió ninguno, con los capítulos guardados en el proyecto. Trae las reglas para reescribirlos y la voz del tesista: no hace falta cargar la skill entera ni leer la tesis completa. Lo ya reescrito no vuelve a salir; la tanda siguiente se pide volviendo a llamar. Si quiere trabajar con su reporte y no está subido, dile que lo suba por ese enlace. PARA HUMANIZAR CON SU REPORTE DE IA (\"reporte\": \"ia\"): si subió el reporte de IA de Turnitin o el de Huella IA (PDF), devuelve solo los párrafos que marcó, también los ya humanizados que sigue marcando, con las reglas para hacerlo DE UNA VEZ. Subirlo es opcional: sin reporte, \"ia\" trabaja lo rojo o, si no hay rojo, toda la prosa. PARA HUMANIZAR, CON SU PROPIO RESALTADO: si el tesista dice que marcó en rojo en su Word lo que hay que humanizar (con el resaltador o con la letra en rojo), usa \"reporte\": \"rojo\": devuelve solo lo rojo del Word subido, y de los párrafos con solo una parte en rojo, qué parte es. SIN ROJO, usa \"reporte\": \"todo\": toda la prosa que aún no se humanizó. Con Word subido es ese Word; si no, o si pasas \"capitulo\", los capítulos guardados (uno o todos). ES LA ENTRADA POR DEFECTO para «humaniza mi tesis / mi capítulo / mi documento»: no hace falta leer antes con \"ver_mi_documento\" ni con \"ver_capitulo\".",
     "esquema": {
       "type": "object",

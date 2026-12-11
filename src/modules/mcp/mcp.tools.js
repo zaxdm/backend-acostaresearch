@@ -1617,7 +1617,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
   server.registerTool(
     'ver_lo_marcado',
     {
-      title: 'Lo que marcó Turnitin',
+      title: 'Lo que marcó el reporte',
       description:
         'PARA BAJAR LA SIMILITUD ("reporte": "similitud"): devuelve SOLO los párrafos que marcó el reporte de ' +
         'similitud de Turnitin que el tesista subió por el enlace de "subir_mi_documento". Los cruza con su Word subido o, si no subió ninguno, con los ' +

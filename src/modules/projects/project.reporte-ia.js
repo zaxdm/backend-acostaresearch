@@ -81,6 +81,30 @@ function esColorDeIa(hex) {
   return celeste || morado;
 }
 
+/**
+ * El reporte de Huella IA (11-dic-2026) pinta cada párrafo que hay que
+ * reescribir de azul claro (#9fbdf7, `ALTO_C` de `huella-ia/servidor/reporte_pdf.py`).
+ * Solo ese tono: los azules oscuros de su marca y los números no cuentan.
+ */
+function esColorDeHuella(hex) {
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(hex ?? ''));
+  if (!m) return false;
+  const [r, g, b] = m.slice(1).map((x) => parseInt(x, 16));
+  return Math.abs(r - 0x9f) <= 12 && Math.abs(g - 0xbd) <= 12 && Math.abs(b - 0xf7) <= 12;
+}
+
+/** La portada de Huella IA: dice su nombre y «del texto fue detectado como IA». */
+const esDeHuella = (portada) => {
+  const texto = String(portada).replace(/\s+/g, ' ');
+  return /Huella IA/.test(texto) && /del texto fue detectado como IA/i.test(texto);
+};
+
+/** El porcentaje de la portada de Huella: «3 %» y, en otro renglón, «del texto fue detectado como IA». */
+function porcentajeDeHuella(texto) {
+  const m = /(\d{1,3})\s*%\s*del texto fue detectado como IA/i.exec(String(texto).replace(/\s+/g, ' '));
+  return m ? Number(m[1]) : null;
+}
+
 const multiplicar = ([a, b, c, d, e, f], [a2, b2, c2, d2, e2, f2]) => [
   a * a2 + b * c2,
   a * b2 + b * d2,
@@ -322,7 +346,9 @@ async function leer(buffer, { ocr: conOcr = false } = {}) {
     );
   }
 
-  const esColor = tipo === 'ia' ? esColorDeIa : esColorDeCoincidencia;
+  // El de Huella IA dice «detectado como IA» como el de Turnitin, pero pinta en otro azul.
+  const huella = tipo === 'ia' && esDeHuella(portada);
+  const esColor = huella ? esColorDeHuella : tipo === 'ia' ? esColorDeIa : esColorDeCoincidencia;
   const fotos = new Set(paginas.flatMap((p, i) => (esFoto(p, OPS) ? [i + 1] : [])));
   const delOcr = new Map();
   if (conOcr && fotos.size > 0) {
@@ -332,6 +358,8 @@ async function leer(buffer, { ocr: conOcr = false } = {}) {
   const palabras = [];
   const marcas = [];
   paginas.forEach(({ contenido, fnArray, argsArray }, i) => {
+    // La portada de Huella es su resumen, no el documento.
+    if (huella && i === 0) return;
     // En una hoja-foto, el texto son los numeritos de las fuentes: no es de la entrega.
     const deLaHoja = fotos.has(i + 1)
       ? (delOcr.get(i + 1) ?? [])
@@ -351,7 +379,8 @@ async function leer(buffer, { ocr: conOcr = false } = {}) {
   }
 
   const base = { tipo, palabras: palabras.join(' '), ia: marcas.join(''), ...(porLeer > 0 ? { porLeer } : {}) };
-  if (tipo === 'ia') return { ...base, porcentaje: porcentajeDe(portada) ?? null };
+  if (huella) return { ...base, fuente: 'huella', porcentaje: porcentajeDeHuella(portada) };
+  if (tipo === 'ia') return { ...base, fuente: 'turnitin', porcentaje: porcentajeDe(portada) ?? null };
   return { ...base, ...cabeceraDeSimilitud(paginas.map(textoDe).join('\n')) };
 }
 
@@ -470,6 +499,9 @@ module.exports = {
   lineaDeTramos,
   esPdf,
   esColorDeIa,
+  esColorDeHuella,
+  esDeHuella,
+  porcentajeDeHuella,
   esColorDeCoincidencia,
   tipoDe,
   esRecibo,

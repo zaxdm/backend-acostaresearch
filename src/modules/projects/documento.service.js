@@ -28,6 +28,7 @@ const reporteIa = require('./project.reporte-ia');
 const controles = require('./project.humanizado-controles');
 const exigente = require('./project.similitud-exigente');
 const redaccion = require('./redaccion.service');
+const huella = require('../huella/huella.parrafos');
 const normas = require('./project.normas');
 const citas = require('./project.citas');
 const descarga = require('./project.descarga');
@@ -242,13 +243,17 @@ async function quitarEnSuTurno(userId, productCode) {
 }
 
 /**
- * Guarda el reporte de similitud de Turnitin (PDF) del documento.
+ * Guarda el reporte de Turnitin (PDF) del documento: el de similitud o el de IA,
+ * o el reporte de Huella IA, que se guarda como el de IA.
  *
  * Se puede subir antes o después del Word: se guardan sus palabras y cuáles
  * marcó, y el cruce con los párrafos se hace al leer. Devuelve null sin
- * licencia; lanza `ReporteNoValido` si el PDF no es ese reporte.
+ * licencia; lanza `ReporteNoValido` si el PDF no es ninguno de esos reportes.
  *
- * El de IA ya no se acepta (6-oct-2026): se humaniza por bloques sin reporte.
+ * El de IA se retiró el 6-oct-2026 y volvió el 11-dic-2026, junto con el de
+ * Huella, a pedido del dueño: subirlo es opcional, y con él se humaniza de una
+ * vez solo lo marcado. Se cruza con el texto vigente (lo ya humanizado), porque
+ * en la segunda pasada el reporte es del Word que se le dio.
  */
 function subirReporte(argumentos) {
   return enSerie(claveDelDocumento(argumentos.userId, argumentos.productCode), () => subirReporteEnSuTurno(argumentos));
@@ -256,12 +261,6 @@ function subirReporte(argumentos) {
 
 async function subirReporteEnSuTurno({ userId, productCode, buffer, nombre }) {
   const leido = await reporteIa.leer(buffer);
-  if (leido.tipo === 'ia') {
-    throw new reporteIa.ReporteNoValido(
-      'Ese es el reporte de IA de Turnitin, y ya no hace falta: para humanizar, dile a Claude «humaniza mi ' +
-        'documento» y lo hará por bloques, sin reporte. Aquí solo se sube el reporte de SIMILITUD, para bajarla.',
-    );
-  }
   const proyecto = await proyectoConLicencia(userId, productCode);
   if (!proyecto) return null;
 
@@ -285,12 +284,42 @@ async function subirReporteEnSuTurno({ userId, productCode, buffer, nombre }) {
   }
   let marcados = null;
   if (word) {
-    const parrafos = documento.leer(word);
+    let parrafos = documento.leer(word);
+    if (tipo === 'ia') {
+      parrafos = conTextoVigente(parrafos, await almacen.leerReescritosDeDocumento(proyecto.id));
+      await redaccion.recordarVozDelReporte(proyecto, parrafos, reporteIa.cruzar(reporte, parrafos));
+    }
     marcados = parrafosMarcados(parrafos, reporte, word).length;
-    if (tipo === 'ia') await redaccion.recordarVozDelReporte(proyecto, parrafos, reporteIa.cruzar(reporte, parrafos));
   }
-  return { tipo, nombre: reporte.nombre, porcentaje: reporte.porcentaje ?? null, marcados, hayDocumento: Boolean(word) };
+  return {
+    tipo,
+    ...(reporte.fuente ? { fuente: reporte.fuente } : {}),
+    nombre: reporte.nombre,
+    porcentaje: reporte.porcentaje ?? null,
+    marcados,
+    hayDocumento: Boolean(word),
+  };
 }
+
+/** Los párrafos con lo humanizado en vez del texto del Word: contra eso se cruza el reporte de IA. */
+const conTextoVigente = (parrafos, reescritos) => parrafos.map((p) => ({ ...p, texto: textoVigente(p, reescritos) }));
+
+/**
+ * El reporte de IA (de Turnitin o de Huella) que se trabaja. Uno guardado antes
+ * de retirarlo (6-oct-2026) no trae `fuente` y se sigue ignorando.
+ */
+async function reporteIaVigente(projectId) {
+  const reporte = await almacen.leerReporteIaDeDocumento(projectId).catch(() => null);
+  return reporte?.fuente && !reporte.leyendo ? reporte : null;
+}
+
+/**
+ * Lo humanizado antes de subir el reporte de IA: si el reporte lo sigue
+ * marcando, hay que rehacerlo. Lo guardado después ya es la respuesta a ese
+ * reporte. Lo humanizado sin fecha es de antes del 11-dic-2026.
+ */
+const humanizadoAntesDe = (entrada, reporte) =>
+  !entrada?.at || !(Date.parse(entrada.at) >= Date.parse(reporte?.subidoAt ?? ''));
 
 const guardarReporte = (projectId, reporte) =>
   reporte.tipo === 'similitud'
@@ -370,6 +399,7 @@ async function fichaDelPanel(proyecto) {
   const citados = await almacen.leerCitasDeDocumento(proyecto.id).catch(() => ({}));
   const reescritos = await almacen.leerReescritosDeDocumento(proyecto.id).catch(() => ({}));
   const similitud = await almacen.leerReporteSimilitud(proyecto.id).catch(() => null);
+  const delIa = await reporteIaVigente(proyecto.id);
   return {
     nombre: ficha.nombre,
     subidoAt: ficha.subidoAt,
@@ -378,6 +408,7 @@ async function fichaDelPanel(proyecto) {
     citados: Object.keys(citados).length,
     humanizados: Object.keys(reescritos).length,
     reporteSimilitud: fichaDelReporte(similitud),
+    reporteIa: fichaDelReporte(delIa),
   };
 }
 
@@ -387,6 +418,7 @@ const fichaDelReporte = (reporte) =>
         nombre: reporte.nombre,
         subidoAt: reporte.subidoAt,
         porcentaje: reporte.porcentaje ?? null,
+        ...(reporte.fuente ? { fuente: reporte.fuente } : {}),
         ...(reporte.leyendo ? { leyendo: true } : {}),
         ...(reporte.tipo === 'similitud' ? { desglose: reporte.desglose ?? null, fuentes: reporte.fuentes ?? [] } : {}),
       }
@@ -434,6 +466,20 @@ async function ver(userId, productCode, { desde = 1, soloMarcados = false, repor
   // es lo único que el tesista dejó dicho; si no hay rojo, toda la prosa.
   const enRojo = parrafos.filter((p) => p.rojo.length > 0 && humanizable(p, bloqueados)).length;
   comun.enRojo = enRojo;
+  // Con un reporte de IA subido (Turnitin o Huella, 11-dic-2026), lo marcado es lo que marcó,
+  // cruzado con el texto vigente. Si no hay reporte o no cuadra con este Word, como antes.
+  const conReporteIa = soloMarcados && tipoReporte === 'ia' ? await reporteIaVigente(proyecto.id) : null;
+  if (conReporteIa) {
+    const leido = verMarcados(conTextoVigente(parrafos, reescritos), conReporteIa, {
+      citados,
+      reescritos,
+      bloqueados,
+      desde,
+    });
+    if (leido.marcados > 0) {
+      return { ...comun, tipoReporte: 'ia', reporteIa: fichaDelReporte(conReporteIa), ...leido };
+    }
+  }
   if (tipoReporte === 'ia') tipoReporte = enRojo > 0 ? 'rojo' : 'todo';
   if (soloMarcados && tipoReporte === 'rojo') {
     return { ...comun, tipoReporte: 'rojo', ...verRojo(parrafos, { citados, reescritos, bloqueados, desde }) };
@@ -506,7 +552,9 @@ function verMarcados(parrafos, reporte, { citados, reescritos, bloqueados, desde
         halladas: cruce.get(p.id).tramos,
       }),
     );
-  const pendientes = marcados.filter((p) => (!reescritos[p.id] || noBasta(p)) && p.id >= desde);
+  // El de IA (11-dic-2026): lo humanizado antes de subirlo vuelve si el reporte lo sigue marcando.
+  const otraVezIa = (p) => !esSimilitud && humanizadoAntesDe(reescritos[p.id], reporte);
+  const pendientes = marcados.filter((p) => (!reescritos[p.id] || noBasta(p) || otraVezIa(p)) && p.id >= desde);
 
   const lineas = [];
   let largo = 0;
@@ -518,7 +566,11 @@ function verMarcados(parrafos, reporte, { citados, reescritos, bloqueados, desde
     }
     const cita = citados[parrafo.id] ? ' [citado]' : '';
     // Se reescribe desde el original, que es contra lo que mide el control.
-    const otraVez = reescritos[parrafo.id] ? ' [ya reescrito, pero sigue cerca de la fuente: hazlo de nuevo]' : '';
+    const otraVez = !reescritos[parrafo.id]
+      ? ''
+      : esSimilitud
+        ? ' [ya reescrito, pero sigue cerca de la fuente: hazlo de nuevo]'
+        : ' [ya humanizado, pero el reporte lo sigue marcando: reescríbelo otra vez desde la idea, distinto a como está]';
     const linea = `¶${parrafo.id} (${cruce.get(parrafo.id).porcentaje} % ${esSimilitud ? 'coincide' : 'IA'})${cita}${otraVez}${esSimilitud ? reporteIa.lineaDeTramos(cruce.get(parrafo.id)) : ''} ${citados[parrafo.id] ?? parrafo.texto}`;
     lineas.push(linea);
     largo += linea.length;
@@ -702,6 +754,60 @@ function humanizar(userId, productCode, cambios, deshacer, opciones = {}) {
   );
 }
 
+/** Huella mide desde 20 palabras (como `es_prosa` de su motor): lo más corto no se le manda. */
+const MINIMO_PARA_HUELLA = 20;
+/** Veces que se le pide rehacer un mismo párrafo por Huella: una. Pulir de más sube la IA. */
+const VECES_POR_HUELLA = 1;
+
+/** Un párrafo que Huella dio como IA y que todavía se puede rehacer por eso. */
+const pideHuellaRehacer = (entrada) =>
+  Boolean(entrada?.huellaAlta) && (entrada.huellaVeces ?? 0) <= VECES_POR_HUELLA;
+
+/**
+ * Mide con Huella los párrafos guardados en esta llamada (11-dic-2026), cada uno
+ * con el final del anterior y el comienzo del siguiente, en su texto vigente.
+ * Anota en cada uno su probabilidad y cuántas veces salió alto, y devuelve
+ * `{ medidos, altos, siguen }` (altos: a rehacer; siguen: ya se rehicieron una
+ * vez y Huella los sigue viendo), o null si Huella no respondió.
+ */
+async function medirConHuella(parrafos, reescritos, nuevos, bloqueados) {
+  if (nuevos.length === 0 || !huella.configurado()) return null;
+  const prosa = parrafos.filter((p) => humanizable(p, bloqueados) && p.texto.trim().split(/\s+/).length >= 8);
+  const vigente = (p) => quitarMarcas(textoVigente(p, reescritos)).replace(/\s*\n\s*\n\s*/g, ' ');
+  const pedidos = [];
+  for (const id of nuevos) {
+    const k = prosa.findIndex((p) => p.id === id);
+    if (k < 0) continue;
+    const texto = vigente(prosa[k]);
+    if (texto.split(/\s+/).length < MINIMO_PARA_HUELLA) continue;
+    pedidos.push({
+      id,
+      texto,
+      antes: k > 0 ? vigente(prosa[k - 1]) : '',
+      despues: k + 1 < prosa.length ? vigente(prosa[k + 1]) : '',
+    });
+  }
+  if (pedidos.length === 0) return null;
+  const medido = await huella.puntuar(pedidos.map(({ texto, antes, despues }) => ({ texto, antes, despues })));
+  if (!medido) return null;
+
+  const altos = [];
+  const siguen = [];
+  pedidos.forEach(({ id }, i) => {
+    const p = medido.p[i];
+    const entrada = reescritos[id];
+    entrada.huella = Math.round(p * 100) / 100;
+    if (p >= medido.cuenta) {
+      entrada.huellaAlta = true;
+      entrada.huellaVeces = (entrada.huellaVeces ?? 0) + 1;
+      (entrada.huellaVeces <= VECES_POR_HUELLA ? altos : siguen).push({ p: id, probabilidad: entrada.huella });
+    } else {
+      delete entrada.huellaAlta;
+    }
+  });
+  return { medidos: pedidos.length, altos, siguen };
+}
+
 /**
  * `{ estricto: true }` (ChatGPT): los moldes que a Claude se le avisan aquí se
  * rechazan, porque ChatGPT recibía los avisos y no corregía ninguno (prueba del
@@ -719,9 +825,14 @@ async function humanizarEnSuTurno(userId, productCode, cambios, deshacer, { estr
   // Lo que marcó el reporte de similitud tiene que quedar lejos de su texto de antes (7-dic-2026).
   const similitud = await almacen.leerReporteSimilitud(proyecto.id).catch(() => null);
   const cruceSimilitud = similitud ? reporteIa.cruzar(similitud, [...parrafos.values()]) : null;
+  // Lo que el reporte de IA sigue marcando de lo ya humanizado se rehace (11-dic-2026).
+  const delIa = await reporteIaVigente(proyecto.id);
+  const cruceIa = delIa ? reporteIa.cruzar(delIa, conTextoVigente([...parrafos.values()], reescritos)) : null;
+  const marcadoPorIa = (id) => Boolean(cruceIa?.get(id)?.marcado);
 
   const rechazados = [];
   const avisos = [];
+  const nuevos = [];
   let guardados = 0;
   let deshechos = 0;
 
@@ -738,6 +849,8 @@ async function humanizarEnSuTurno(userId, productCode, cambios, deshacer, { estr
   const tieneQueCorregir = (id, parrafo) => {
     const previo = reescritos[id].texto;
     if (parrafo.rojo.length > 0 || enConjunto.has(String(id))) return true;
+    if (pideHuellaRehacer(reescritos[id])) return true;
+    if (marcadoPorIa(id) && humanizadoAntesDe(reescritos[id], delIa)) return true;
     if (controles.avisosDelParrafo(id, parrafo.texto, previo).length > 0) return true;
     if (controles.rechazoDeMolde(parrafo.texto, previo)) return true;
     const cruce = cruceSimilitud?.get(id);
@@ -856,14 +969,19 @@ async function humanizarEnSuTurno(userId, productCode, cambios, deshacer, { estr
       continue;
     }
 
+    const veces = reescritos[id]?.huellaVeces;
     reescritos[id] = {
+      ...(veces ? { huellaVeces: veces } : {}),
       original: parrafo.texto,
       texto: limpio,
+      // Cuándo: lo humanizado antes de un reporte de IA que lo sigue marcando se vuelve a pedir.
+      at: new Date().toISOString(),
       // Para no volver a pedir un párrafo que pasó con un tramo que no se puede cambiar.
       ...(intocables?.length ? { intocables } : {}),
     };
     if (antes.length > 0) citados[id] = texto;
     guardados += 1;
+    nuevos.push(id);
     // En rojo solo una parte: lo demás se copia tal cual y no cuenta como sin reescribir.
     const aCambiar = parrafo.rojo.length > 0 && !todoEnRojo(parrafo) ? parrafo.rojo : null;
     avisos.push(...controles.avisosDelParrafo(id, parrafo.texto, limpio, aCambiar));
@@ -871,6 +989,9 @@ async function humanizarEnSuTurno(userId, productCode, cambios, deshacer, { estr
       avisos.push(`¶${id} tiene llamadas a nota al pie: que compruebe en su Word que siguen detrás de la palabra correcta`);
     }
   }
+
+  const bloqueados = reescritura.bloqueados(buffer);
+  const conHuella = await medirConHuella([...parrafos.values()], reescritos, nuevos, bloqueados);
 
   await almacen.guardarReescritosDeDocumento(proyecto.id, reescritos);
   await almacen.guardarCitasDeDocumento(proyecto.id, citados);
@@ -880,10 +1001,11 @@ async function humanizarEnSuTurno(userId, productCode, cambios, deshacer, { estr
   if (guardados > 0) {
     avisos.push(...controles.avisosDeConjunto(Object.entries(reescritos).map(([id, r]) => [id, r.texto])));
   }
-  const bloqueados = reescritura.bloqueados(buffer);
   const enRojo = [...parrafos.values()].filter((p) => p.rojo.length > 0 && humanizable(p, bloqueados));
-  // Como en `ver`: lo marcado para humanizar es lo que resaltó en rojo.
-  const marcados = enRojo.length > 0 ? enRojo : null;
+  // Como en `ver`: lo marcado es lo del reporte de IA, si cuadra con este Word, y si no, lo que resaltó en rojo.
+  const porIa = cruceIa ? [...parrafos.values()].filter((p) => marcadoPorIa(p.id) && humanizable(p, bloqueados)) : [];
+  const marcados = porIa.length > 0 ? porIa : enRojo.length > 0 ? enRojo : null;
+  const pendiente = (p) => !reescritos[p.id] || (porIa.length > 0 && humanizadoAntesDe(reescritos[p.id], delIa));
   return {
     guardados,
     deshechos,
@@ -893,8 +1015,9 @@ async function humanizarEnSuTurno(userId, productCode, cambios, deshacer, { estr
     partidos: todos.filter((r) => reescritura.partesDe(r.texto).length > 1).length,
     // Sobre todo lo humanizado, no sobre esta tanda: el tic aparece entre tandas.
     muletillas: guardados > 0 ? controles.muletillas(todos.map((r) => r.texto)) : [],
-    marcadosPendientes: marcados ? marcados.filter((p) => !reescritos[p.id]).length : null,
-    marcadosPor: marcados ? 'rojo' : null,
+    marcadosPendientes: marcados ? marcados.filter(pendiente).length : null,
+    marcadosPor: porIa.length > 0 ? 'ia' : marcados ? 'rojo' : null,
+    huella: conHuella,
   };
 }
 
@@ -972,6 +1095,11 @@ async function aviso(userId, productCode) {
     (ficha.reporteSimilitud
       ? ` Tiene subido su reporte de similitud (${ficha.reporteSimilitud.porcentaje ?? '?'} %): para bajarla, ` +
         '"ver_lo_marcado" con "reporte": "similitud".'
+      : '') +
+    (ficha.reporteIa
+      ? ` Tiene subido su reporte de IA de ${ficha.reporteIa.fuente === 'huella' ? 'Huella IA' : 'Turnitin'} ` +
+        `(${ficha.reporteIa.porcentaje ?? '*'} %): para humanizar solo lo marcado, de una vez, "ver_lo_marcado" ` +
+        'con "reporte": "ia".'
       : '')
   );
 }

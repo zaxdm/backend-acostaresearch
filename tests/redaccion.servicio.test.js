@@ -162,7 +162,10 @@ test('el reporte se cruza con los capítulos guardados y lo reescrito deja de sa
   const despues = await redaccion.loMarcadoEnCapitulos('u1', 'METODO', { tipo: 'similitud' });
   assert.equal(despues.lineas.length, 0);
 
-  assert.deepEqual(await redaccion.loMarcadoEnCapitulos('u1', 'METODO', { tipo: 'ia' }), { sinReporte: true });
+  // Sin reporte de IA subido (11-dic-2026), «ia» es humanizar toda la prosa, como «todo».
+  const sinIa = await redaccion.loMarcadoEnCapitulos('u1', 'METODO', { tipo: 'ia' });
+  assert.equal(sinIa.tipo, 'todo');
+  assert.equal(sinIa.marcados, 1);
 });
 
 test('sin reporte, «todo» da la prosa sin humanizar y lo ya reescrito no vuelve', async () => {

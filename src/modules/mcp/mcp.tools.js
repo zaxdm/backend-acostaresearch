@@ -282,12 +282,15 @@ const REGLAS_DE_REDACCION = [
  * marcadas tras la receta (regla 8) y la cuenta entre bloques, para llegar a
  * 0 % en la primera pasada.
  */
-const REGLAS_DE_HUMANIZAR = [
+const CABECERA_DE_HUMANIZAR =
   'CÓMO HUMANIZAR. Bloques de hasta 10 párrafos, con el modo que eligió el tesista: revisar cada bloque ' +
     '(ANTES y AHORA, guarda solo lo que apruebe); revisar solo el primero y luego guardar seguido; o ' +
     'hacerlo todo y mostrar resumen y Word al final. Puede cambiar de modo en cualquier momento. Al ' +
     'empezar con un Word subido, confírmale una vez que trabajas con ese (o que suba otro con el enlace de ' +
-    '"subir_mi_documento").',
+    '"subir_mi_documento").';
+
+/** La receta, sin la cabecera de los bloques: vale igual con el reporte de IA. */
+const RECETA_DE_HUMANIZAR = [
   '1. Reescribe el párrafo ENTERO, DESDE LA IDEA y UNA SOLA VEZ: qué afirma y en otro orden, ' +
     'el cuerpo también. Ninguna oración puede quedar igual; cambiar una palabra suelta no es reescribir. ' +
     'Salvo las remisiones cortas a tablas y figuras («En la tabla 1 se observan los resultados»), que ' +
@@ -348,6 +351,25 @@ const REGLAS_DE_HUMANIZAR = [
     'las cifras reales del servidor. Los no guardados vuelven a salir. Rehaz lo rechazado o con aviso de ' +
     'oraciones idénticas, de vocabulario o de metodología de manual, y cambia las muletillas que te señale. Al terminar, comprueba ' +
     'rótulos, cifras y claves, y da "enlace_del_word" y un informe breve. No prometas ningún porcentaje.',
+];
+const REGLAS_DE_HUMANIZAR = [CABECERA_DE_HUMANIZAR, ...RECETA_DE_HUMANIZAR].join(N);
+
+/**
+ * Con el reporte de IA de Turnitin o de Huella IA (11-dic-2026, a pedido del
+ * dueño): solo lo marcado y DE UNA VEZ, sin bloques ni aprobación. La receta es
+ * la misma, menos el ritmo de los bloques (el último punto).
+ */
+const REGLAS_DEL_REPORTE_IA = [
+  'CON SU REPORTE DE IA. Solo se reescriben los párrafos que el reporte marcó; lo que salió limpio NO se ' +
+    'toca. Se hace DE UNA VEZ: no preguntes el modo ni pidas aprobación por bloques. Reescríbelos todos, ' +
+    'relee cada uno antes de mandarlo y guárdalos seguidos, de unos 10 en cada llamada. Un párrafo marcado que ya ' +
+    'estaba humanizado se reescribe otra vez desde la idea, distinto a como está, con esta misma receta: ' +
+    'nada de partir en frases cortas. Rehaz lo rechazado o con aviso, sin preguntar.',
+  ...RECETA_DE_HUMANIZAR.slice(0, -1),
+  'AL TERMINAR: comprueba rótulos, cifras y claves, dale su Word con "enlace_del_word" y un informe breve ' +
+    '(cuántos párrafos, qué cambió, qué no se tocó). Que lo pase otra vez por Turnitin o por Huella IA y, si ' +
+    'algo sigue marcado, suba el reporte nuevo por el enlace de "subir_mi_documento". No prometas ningún ' +
+    'porcentaje.',
 ].join(N);
 
 /**
@@ -402,8 +424,10 @@ function reglasDeOtraPasada({ leer, guardar, cliente = 'otro' }) {
     '· 0 %: ya está. Recomiéndale NO volver a pasarlo: cada pasada de más lo aleja de su voz y puede SUBIR ' +
     'la IA. Solo si insiste después de saberlo, haz la pasada con estas reglas. ' +
     asterisco +
-    '· Un número (20 % o más): que resalte en rojo esos párrafos ENTEROS en su Word, lo suba por el enlace ' +
-    'de "subir_mi_documento" y trabajas solo eso con "ver_lo_marcado" ("rojo"). ' +
+    '· Un número (20 % o más): que suba su reporte de IA en PDF (el de Turnitin o el de Huella IA) por el ' +
+    'enlace de "subir_mi_documento" y trabajas solo lo marcado, de una vez, con "ver_lo_marcado" ("ia"). Si ' +
+    'no tiene el PDF, que resalte en rojo esos párrafos ENTEROS en su Word, lo suba por el mismo enlace y ' +
+    'trabajas solo eso con "ver_lo_marcado" ("rojo"). ' +
     `CÓMO SE HACE LA PASADA: léelo con ${leer} (lo humanizado sale con su texto nuevo), reescribe cada ` +
     `párrafo desde ESE texto con las reglas de abajo, por bloques de hasta 10, y guarda con ${guardar}. ` +
     '«Más a fondo» NO es otra receta: nada de partir en frases cortas ni alternar cortas y largas, nada de ' +
@@ -1600,7 +1624,11 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         'capítulos guardados en el proyecto. Trae las reglas para reescribirlos y la voz del tesista: no ' +
         'hace falta cargar la skill entera ni leer la tesis completa. Lo ya reescrito no vuelve a salir; la ' +
         'tanda siguiente se pide volviendo a llamar. Si quiere trabajar con su reporte y no está subido, dile ' +
-        'que lo suba por ese enlace. El reporte de IA de Turnitin YA NO SE USA: para humanizar no se pide. ' +
+        'que lo suba por ese enlace. ' +
+        'PARA HUMANIZAR CON SU REPORTE DE IA ("reporte": "ia"): si subió el reporte de IA de Turnitin o el de ' +
+        'Huella IA (PDF), devuelve solo los párrafos que marcó, también los ya humanizados que sigue marcando, ' +
+        'con las reglas para hacerlo DE UNA VEZ. Subirlo es opcional: sin reporte, "ia" trabaja lo rojo o, si ' +
+        'no hay rojo, toda la prosa. ' +
         'PARA HUMANIZAR, CON SU PROPIO RESALTADO: si el tesista dice que marcó en rojo en su Word lo que hay ' +
         'que humanizar (con el resaltador o con la letra en rojo), usa "reporte": "rojo": devuelve solo lo rojo ' +
         'del Word subido, y de los párrafos con solo una parte en rojo, qué parte es. ' +
@@ -1615,7 +1643,8 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
             enum: ['ia', 'similitud', 'rojo', 'todo'],
             description:
               '"similitud" para bajarla con su reporte; "rojo" es lo que el tesista resaltó en rojo en su Word ' +
-              'subido; "todo", toda la prosa aún sin humanizar. "ia" ya no se usa y equivale a "todo".',
+              'subido; "todo", toda la prosa aún sin humanizar; "ia", lo que marcó su reporte de IA de Turnitin o de ' +
+              'Huella (sin reporte subido, lo rojo o toda la prosa).',
           },
           capitulo: {
             type: 'string',
@@ -1645,8 +1674,9 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
     },
     async ({ reporte: pedido, saltar, capitulo, otroDocumento = false }) => {
       await licenseService.recordUsage({ licenseId: licencia.id, tool: 'ver_lo_marcado' });
-      // Una skill de antes del 6-oct-2026 todavía puede pedir el de IA: se humaniza sin reporte.
-      const reporte = pedido === 'ia' ? 'todo' : pedido;
+      // "ia" es el reporte de IA de Turnitin o de Huella (11-dic-2026). Sin él subido, el documento
+      // y los capítulos responden con lo rojo o con toda la prosa, y se sigue con ese tipo.
+      let reporte = pedido;
       const userId = licencia.user.id;
       const { productCode } = licencia;
       const fuera = (saltar ?? []).map((x) => String(x).replace(/[[\]]/g, '').trim());
@@ -1673,6 +1703,8 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
           reporte === 'todo' && capitulo
             ? null
             : await documentoService.ver(userId, productCode, { soloMarcados: true, reporte });
+        // Sin reporte de IA que cuadre con su Word, "ia" sigue con lo rojo o con toda la prosa.
+        if (reporte === 'ia' && enWord?.tipoReporte) reporte = enWord.tipoReporte;
         // Un Word de otro tema SÍ se humaniza (6-dic-2026); solo se avisa de que no va a las fases.
         const avisoOtroTema = enWord ? await avisoDeDocumentoDeOtroTema() : '';
         // Primero la pregunta, sola: pegada a los párrafos llegaba tarde y junto a otra (7-dic-2026).
@@ -1724,6 +1756,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
           saltar: fuera.map((x) => x.replace(/\s*¶\s*/, '#')),
           capitulo: capitulo ?? null,
         });
+        if (reporte === 'ia') reporte = enCapitulos.tipo ?? reporte;
         if (reporte === 'todo' && enCapitulos.sinTexto) {
           return texto(
             capitulo
@@ -1755,6 +1788,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
             capitulo: capitulo ?? null,
             voz: vozGuardada?.parrafos ?? [],
             reporteSimilitud: reporte === 'similitud' ? enCapitulos.reporte : null,
+            reporteIa: reporte === 'ia' ? enCapitulos.reporte : null,
           }),
         );
       } catch (error) {
@@ -4355,7 +4389,8 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
     const similitud = leido.tipo === 'similitud';
     const rojo = leido.tipo === 'rojo';
     const todo = leido.tipo === 'todo';
-    const ficha = similitud ? leido.reporteSimilitud : {};
+    const ia = leido.tipo === 'ia';
+    const ficha = similitud ? leido.reporteSimilitud : ia ? (leido.reporteIa ?? {}) : {};
     if (!ficha) {
       return (
         'No hay reporte de similitud de Turnitin subido. Si lo tiene, llama a ' +
@@ -4377,6 +4412,8 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         : `Humanizar «${leido.nombre}» entero`
       : rojo
       ? 'Resaltado en rojo en su Word'
+      : ia
+      ? `Reporte de IA de ${ficha.fuente === 'huella' ? 'Huella IA' : 'Turnitin'}: ${ficha.porcentaje ?? '*'} %`
       : `Reporte de similitud: ${ficha.porcentaje ?? '?'} %` +
           (ficha.desglose
             ? ` (internet ${ficha.desglose.internet ?? '?'} %, publicaciones ${ficha.desglose.publicaciones ?? '?'} %, ` +
@@ -4388,9 +4425,10 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
     if (leido.lineas.length === 0 && todo) {
       return (
         `${cabecera} · ${leido.marcados} párrafos · NO QUEDA NINGUNO POR HUMANIZAR.${N}${N}` +
-        'Dale su Word con "enlace_del_word" y un informe breve. Que lo pase completo por Turnitin y, si ' +
-        'algo sigue marcado, resalte en rojo esos párrafos ENTEROS y suba ese Word por el mismo enlace de ' +
-        '"subir_mi_documento". No le prometas ningún porcentaje.' +
+        'Dale su Word con "enlace_del_word" y un informe breve. Que lo pase completo por Turnitin (o por Huella ' +
+        'IA) y, si algo sigue marcado, suba ese reporte de IA en PDF por el enlace de "subir_mi_documento" ' +
+        '(se trabaja con "ia"), o resalte en rojo esos párrafos ENTEROS y suba ese Word por el mismo enlace. ' +
+        'No le prometas ningún porcentaje.' +
         otraPasada
       );
     }
@@ -4398,9 +4436,19 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
       return (
         `${cabecera} · ${leido.marcados} párrafos · NO QUEDA NINGUNO POR TRABAJAR.${N}${N}` +
         'Dale su Word con "enlace_del_word" y un informe breve. El resaltado rojo sigue en su Word: que lo ' +
-        'quite él cuando lo revise. Que pase el documento completo por Turnitin; si vuelve algo marcado, ' +
-        'resalte en rojo solo esos párrafos ENTEROS y suba ese Word por el mismo enlace de ' +
-        '"subir_mi_documento". Lo limpio no se toca. No le prometas ningún porcentaje.' +
+        'quite él cuando lo revise. Que pase el documento completo por Turnitin (o por Huella IA); si vuelve ' +
+        'algo marcado, que suba ese reporte de IA en PDF por el enlace de "subir_mi_documento" (se trabaja con ' +
+        '"ia"), o resalte en rojo solo esos párrafos ENTEROS y suba ese Word por el mismo enlace. Lo limpio no ' +
+        'se toca. No le prometas ningún porcentaje.' +
+        otraPasada
+      );
+    }
+    if (leido.lineas.length === 0 && ia) {
+      return (
+        `${cabecera} · ${leido.marcados} párrafos marcados · NO QUEDA NINGUNO POR TRABAJAR.${N}${N}` +
+        'Dale su Word con "enlace_del_word" y un informe breve. Que lo pase otra vez por Turnitin o por Huella ' +
+        'IA; si algo sigue marcado, que suba el reporte nuevo (PDF) por el enlace de "subir_mi_documento" y ' +
+        'trabajas solo eso con "ver_lo_marcado" ("ia"). No le prometas ningún porcentaje.' +
         otraPasada
       );
     }
@@ -4415,7 +4463,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
     // Las reglas y la voz van en TODAS las tandas: puede retomar en otra conversación.
     const reglas =
       (rojo ? `${REGLAS_DEL_ROJO}${N}${N}` : '') +
-      `${similitud ? REGLAS_DE_SIMILITUD : REGLAS_DE_HUMANIZAR}${N}${N}` +
+      `${similitud ? REGLAS_DE_SIMILITUD : ia ? REGLAS_DEL_REPORTE_IA : REGLAS_DE_HUMANIZAR}${N}${N}` +
       (cliente === 'chatgpt' ? `${REGLAS_PARA_CHATGPT}${N}${N}` : '') +
       (leido.voz?.length > 0
         ? `VOZ DEL AUTOR (párrafos suyos; imita esto):${N}${leido.voz.map((v) => `> ${v}`).join(N)}${N}${N}`
@@ -4431,9 +4479,11 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
       `${leido.lineas.join(N)}${N}${N}` +
       (similitud
         ? `Reescríbelos y guárdalos con ${guardar}. Después vuelve a llamar a `
+        : ia
+        ? `Reescríbelos todos de una vez, sin pedir aprobación, y guárdalos con ${guardar}. Después vuelve a llamar a `
         : `Trabaja en bloques de hasta 10 según el modo elegido (revisar cada bloque, solo el primero o ` +
           `guardar seguido); relee siempre el bloque entero y guarda con ${guardar}. Después vuelve a llamar a `) +
-      (leido.modo === 'capitulos' || similitud || rojo || todo
+      (leido.modo === 'capitulos' || similitud || rojo || todo || ia
         ? `"ver_lo_marcado" con "reporte": "${leido.tipo}"${leido.capitulo ? ` y "capitulo": "${leido.capitulo}"` : ''}`
         : '"ver_mi_documento" con "solo_marcados": true') +
       ' hasta que no quede ninguno.'
@@ -4462,8 +4512,9 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         'las citas y lo humanizado de los párrafos que sigan igual. ' +
         'EL MISMO ENLACE RECIBE EL REPORTE DE SIMILITUD DE TURNITIN EN PDF, también sin Word si su tesis ' +
         'ya está guardada en el proyecto: si quiere BAJAR LA SIMILITUD, dile que lo suba ahí y se trabaja ' +
-        'solo lo que Turnitin marcó ("ver_lo_marcado" con "similitud"). PARA HUMANIZAR NO SE SUBE NINGÚN ' +
-        'REPORTE: el de IA ya no se acepta; se humaniza por bloques con "ver_lo_marcado" ("todo" o "rojo").',
+        'solo lo que Turnitin marcó ("ver_lo_marcado" con "similitud"). TAMBIÉN RECIBE EL REPORTE DE IA, el ' +
+        'de Turnitin o el de Huella IA (PDF): es OPCIONAL; con él se humaniza de una vez solo lo marcado ' +
+        '("ver_lo_marcado" con "ia"), y sin él, por bloques con "todo" o "rojo".',
       inputSchema: SIN_ARGUMENTOS,
     },
     async () => {
@@ -4480,17 +4531,23 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
           `con ${ficha.citados} párrafos citados y ${ficha.humanizados} humanizados. Si sube otro, ` +
           'reemplaza a ese: se conservan las citas y lo humanizado de los párrafos que sigan igual.'
         : 'Todavía no hay ningún documento subido.';
-      const reporte = ficha?.reporteSimilitud
-        ? ` También tiene subido su reporte de similitud (${ficha.reporteSimilitud.porcentaje ?? '?'} %).`
-        : '';
+      const reporte =
+        (ficha?.reporteSimilitud
+          ? ` También tiene subido su reporte de similitud (${ficha.reporteSimilitud.porcentaje ?? '?'} %).`
+          : '') +
+        (ficha?.reporteIa
+          ? ` Y su reporte de IA de ${ficha.reporteIa.fuente === 'huella' ? 'Huella IA' : 'Turnitin'} ` +
+            `(${ficha.reporteIa.porcentaje ?? '*'} %).`
+          : '');
 
       return texto(
-        `${hayUno}${reporte}${N}${N}Enlace para subir su Word (.docx, hasta 40 MB) y, si quiere bajar la ` +
-          `similitud, su reporte de similitud de Turnitin en PDF:${N}${enlace}${N}${N}` +
+        `${hayUno}${reporte}${N}${N}Enlace para subir su Word (.docx, hasta 40 MB) y, si los tiene, sus ` +
+          `reportes en PDF (el de similitud de Turnitin, o el de IA de Turnitin o de Huella IA):${N}${enlace}${N}${N}` +
           'Para BAJAR LA SIMILITUD, dile que suba el reporte de similitud (y su Word, si la tesis no está ' +
           'guardada en el proyecto); cuando avise que lo subió, llama a "ver_lo_marcado" con "similitud". ' +
-          'Para HUMANIZAR no hace falta ningún reporte (el de IA ya no se acepta): cuando suba su Word, llama ' +
-          'a "ver_lo_marcado" con "todo" (o "rojo" si resaltó en rojo lo que quiere humanizar).' +
+          'Para HUMANIZAR, el reporte de IA es OPCIONAL: si sube el de Turnitin o el de Huella IA, llama a ' +
+          '"ver_lo_marcado" con "ia" y se trabaja de una vez solo lo marcado; sin reporte, cuando suba su Word, ' +
+          'con "todo" (o "rojo" si resaltó en rojo lo que quiere humanizar).' +
           `${N}${N}${COMPLETAR_EN_LAS_FASES}`,
       );
     },
@@ -4774,7 +4831,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         'muletillas de todo lo humanizado. ' +
         'Se usa por bloques de hasta 10 párrafos, según el modo elegido por el tesista: revisar cada ' +
         'bloque y guardar solo lo que apruebe, revisar el primero y guardar seguido, o hacerlo todo y ' +
-        'revisar al final. Un Word distinto se sube con el enlace de "subir_mi_documento". ' +
+        'revisar al final; con un reporte de IA subido, lo marcado se guarda de una vez. Un Word distinto se sube con el enlace de "subir_mi_documento". ' +
         'Es SOLO PARA EL WORD SUBIDO: el texto guardado en el método se lee con "ver_capitulo" y se ' +
         'guarda con "guardar_capitulo", sin descargar ni volver a subir nada. En IEEE, si cambia el orden de las citas, el tesista pulsa Refresh en la ' +
         'pestaña de Zotero de su Word para renumerar.',
@@ -4840,6 +4897,20 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
           r.avisos.length > 0
             ? `${N}${N}AVISOS (ya guardados; rehazlos y vuelve a mandarlos):${N}${r.avisos.join(N)}`
             : '';
+        // Huella IA mide lo recién guardado (11-dic-2026): lo que da alto se rehace UNA vez ahora mismo.
+        const lista = (xs) => xs.map((x) => `¶${x.p}`).join(', ');
+        const porHuella =
+          (r.huella?.altos?.length > 0
+            ? `${N}${N}HUELLA IA, el detector, todavía ve como IA: ${lista(r.huella.altos)}. ANTES DE SEGUIR, ` +
+              'rehaz cada uno una vez desde la idea con la misma receta: otra forma de empezar, otro orden de las ' +
+              'ideas y otra manera de unir las oraciones (nada de frases cortas), y vuelve a mandarlos aquí. No se ' +
+              'lo cuentes al tesista como un problema: es parte del trabajo.'
+            : '') +
+          (r.huella?.siguen?.length > 0
+            ? `${N}${N}HUELLA IA sigue viendo como IA ${lista(r.huella.siguen)} aunque ya se rehicieron: NO los ` +
+              'rehagas más (pulir de más sube la IA). Nómbralos en el informe final como los primeros que conviene ' +
+              'mirar en el reporte.'
+            : '');
         const muletillas =
           r.muletillas.length > 0
             ? `${N}${N}MULETILLAS en todo lo humanizado del documento (cámbialas en lo que sigue y, si puedes, ` +
@@ -4851,16 +4922,22 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
             ? 'Si quedan párrafos por humanizar, trabaja el bloque siguiente según el modo elegido con "ver_lo_marcado" ("reporte": ' +
               '"todo"). Al terminar, dale su Word con "enlace_del_word" para que lo revise: es su mismo ' +
               'documento con su formato. No le armes tú otro Word.'
-            : r.marcadosPendientes > 0
-              ? `Quedan ${r.marcadosPendientes} párrafos resaltados en rojo sin humanizar: trabaja el bloque ` +
-                'siguiente según el modo elegido con "ver_lo_marcado" ("reporte": "rojo").'
-              : 'Ya no queda ningún párrafo resaltado en rojo sin humanizar. Dale su Word con ' +
-                '"enlace_del_word" y el informe final.';
+            : r.marcadosPor === 'ia'
+              ? r.marcadosPendientes > 0
+                ? `Quedan ${r.marcadosPendientes} párrafos que marcó su reporte de IA: sigue de una vez con ` +
+                  '"ver_lo_marcado" ("reporte": "ia").'
+                : 'Ya no queda ningún párrafo de los que marcó su reporte de IA. Dale su Word con ' +
+                  '"enlace_del_word" y el informe final.'
+              : r.marcadosPendientes > 0
+                ? `Quedan ${r.marcadosPendientes} párrafos resaltados en rojo sin humanizar: trabaja el bloque ` +
+                  'siguiente según el modo elegido con "ver_lo_marcado" ("reporte": "rojo").'
+                : 'Ya no queda ningún párrafo resaltado en rojo sin humanizar. Dale su Word con ' +
+                  '"enlace_del_word" y el informe final.';
 
         return texto(
           `Guardados ${r.guardados} párrafos` +
             (r.deshechos > 0 ? `, ${r.deshechos} devueltos a su texto original` : '') +
-            `.${rechazos}${avisos}${muletillas}${N}${N}` +
+            `.${rechazos}${avisos}${porHuella}${muletillas}${N}${N}` +
             `El documento lleva ahora ${r.humanizados} párrafos humanizados` +
             (r.partidos > 0 ? `, ${r.partidos} de ellos partidos en dos` : '') +
             `.${N}${N}${siguiente}`,

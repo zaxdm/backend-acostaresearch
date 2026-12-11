@@ -279,8 +279,11 @@ async function reescribirEnSuTurno({ userId, productCode, capitulo, parrafos, co
 
 // ── Lo que marcó Turnitin en los capítulos guardados ────────────────────────
 
-const leerReporte = (proyecto, tipo) =>
-  tipo === 'similitud' ? almacen.leerReporteSimilitud(proyecto.id) : almacen.leerReporteIaDeDocumento(proyecto.id);
+// El de IA vale si trae `fuente` (Turnitin o Huella, desde el 11-dic-2026): uno de antes de retirarlo se ignora.
+const leerReporte = async (proyecto, tipo) =>
+  tipo === 'similitud'
+    ? almacen.leerReporteSimilitud(proyecto.id)
+    : ((r) => (r?.fuente ? r : null))(await almacen.leerReporteIaDeDocumento(proyecto.id).catch(() => null));
 
 /**
  * Los párrafos de los capítulos guardados que el reporte marcó, por tandas.
@@ -297,6 +300,8 @@ async function loMarcadoEnCapitulos(userId, productCode, { tipo = 'ia', saltar =
   if (!proyecto) return { sinTexto: true };
   if (tipo === 'todo') return todoEnCapitulos(proyecto, { saltar, capitulo });
   const reporte = await leerReporte(proyecto, tipo);
+  // Sin reporte de IA subido, «ia» es humanizar toda la prosa, como "todo".
+  if (!reporte && tipo === 'ia') return { ...(await todoEnCapitulos(proyecto, { saltar, capitulo })), tipo: 'todo' };
   if (!reporte) return { sinReporte: true };
 
   const capitulos = await capitulosConTexto(proyecto);
@@ -329,6 +334,7 @@ async function loMarcadoEnCapitulos(userId, productCode, { tipo = 'ia', saltar =
   if (tipo === 'ia') await recordarVozDelReporte(proyecto, parrafos, cruce);
 
   return {
+    tipo,
     reporte: fichaDe(reporte, tipo),
     lineas,
     marcados: marcados.length,
@@ -376,6 +382,7 @@ function fichaDe(reporte, tipo) {
     nombre: reporte.nombre,
     subidoAt: reporte.subidoAt,
     porcentaje: reporte.porcentaje ?? null,
+    ...(reporte.fuente ? { fuente: reporte.fuente } : {}),
     desglose: reporte.desglose ?? null,
     fuentes: reporte.fuentes ?? [],
   };

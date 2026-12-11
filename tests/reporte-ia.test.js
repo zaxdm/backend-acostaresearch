@@ -197,3 +197,49 @@ test('similitud: los resaltados pastel de Turnitin (dic-2026) cuentan; grises, b
     assert.equal(r.esColorDeCoincidencia(c), false, c);
   }
 });
+
+test('el reporte de Huella IA (11-dic-2026): su portada, su porcentaje y solo su azul claro', () => {
+  const portada =
+    'Huella IA Motor de detección profesional de IA · Método Acosta | IA & Research REPORTE ' +
+    'DOCUMENTO ANALIZADO Mi tesis 43 %\ndel texto fue detectado como IA IA alta';
+  assert.equal(r.tipoDe(portada), 'ia');
+  assert.equal(r.esDeHuella(portada), true);
+  assert.equal(r.porcentajeDeHuella(portada), 43);
+  // El de Turnitin no es de Huella.
+  assert.equal(r.esDeHuella('45 % detectado como IA'), false);
+  assert.equal(r.esColorDeHuella('#9fbdf7'), true);
+  for (const otro of ['#2f6ce5', '#0b2a66', '#52c6da', '#e6ebf2', '#dbe4f6', '#ffff00']) {
+    assert.equal(r.esColorDeHuella(otro), false, otro);
+  }
+});
+
+test('ritmo (11-dic-2026): oración de más de 55 palabras, racha de largas y frases cortas dan aviso', () => {
+  const palabras = (n, w = 'dato') => Array.from({ length: n }, () => w).join(' ');
+  const enorme = `${palabras(60)}.`;
+  assert.ok(controles.avisosDelParrafo(1, 'Antes.', enorme).some((a) => /oración de 60 palabras/.test(a)));
+
+  const racha = [palabras(42), palabras(45), palabras(41)].map((o) => `${o}.`).join(' ');
+  assert.ok(controles.avisosDelParrafo(1, 'Antes.', racha).some((a) => /3 oraciones seguidas/.test(a)));
+
+  const original = [palabras(32), palabras(30)].map((o) => `${o}.`).join(' ');
+  const cortas = [palabras(8), palabras(9), palabras(7), palabras(10)].map((o) => `${o}.`).join(' ');
+  assert.ok(controles.avisosDelParrafo(1, original, cortas).some((a) => /frases cortas/.test(a)));
+  // Si el original ya era de frases cortas, no se avisa.
+  assert.ok(!controles.avisosDelParrafo(1, cortas, cortas).some((a) => /frases cortas/.test(a)));
+});
+
+test('conjunto (11-dic-2026): la misma apertura en tres párrafos y muchos conectores de entrada', () => {
+  const avisos = controles.avisosDeConjunto([
+    [1, 'Los docentes de la red respondieron el cuestionario.'],
+    [2, 'Los docentes de inicial también lo hicieron.'],
+    [3, 'Los docentes que faltaban lo enviaron después.'],
+  ]);
+  assert.ok(avisos.some((a) => /¶1, ¶2, ¶3 empiezan igual \(«los docentes…»\)/.test(a)));
+
+  const conectores = controles.avisosDeConjunto(
+    ['Asimismo, se vio.', 'Por su parte, se halló.', 'En ese sentido, se dijo.', 'Asimismo, otro.', 'Además, más.'].map(
+      (t, i) => [i + 1, t],
+    ),
+  );
+  assert.ok(conectores.some((a) => /5 párrafos humanizados abren con un conector/.test(a)));
+});

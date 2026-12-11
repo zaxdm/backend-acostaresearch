@@ -262,12 +262,14 @@ test('citar_mi_documento exige copiar el texto tal cual y el visto bueno', () =>
   assert.deepEqual(Object.keys(esquema('citar_mi_documento').properties), ['parrafos']);
 });
 
-test('humanizar_mi_documento guarda lo aprobado por bloques, sin reporte de IA, y dice lo que se rechaza', () => {
+test('humanizar_mi_documento guarda por bloques sin reporte, o de una vez con el reporte de IA opcional', () => {
   const d = descripcion('humanizar_mi_documento');
   assert.match(d, /bloques de hasta 10 párrafos[\s\S]*modo elegido[\s\S]*solo lo que apruebe/);
   assert.match(d, /guardar seguido/);
-  assert.match(descripcion('ver_lo_marcado'), /reporte de IA de Turnitin YA NO SE USA/);
-  assert.match(descripcion('subir_mi_documento'), /el de IA ya no se acepta/);
+  assert.match(d, /reporte de IA subido, lo marcado se guarda de una vez/);
+  // 11-dic-2026: vuelve el reporte de IA, de Turnitin o de Huella, y es opcional.
+  assert.match(descripcion('ver_lo_marcado'), /"reporte": "ia"[\s\S]*Turnitin o el de[\s\S]*Huella IA[\s\S]*DE UNA VEZ[\s\S]*opcional/);
+  assert.match(descripcion('subir_mi_documento'), /REPORTE DE IA[\s\S]*Huella IA[\s\S]*OPCIONAL/);
   assert.match(descripcion('ver_lo_marcado'), /"todo"[\s\S]*ENTRADA POR DEFECTO/);
   assert.deepEqual(Object.keys(esquema('ver_lo_marcado').properties), ['reporte', 'capitulo', 'saltar', 'otroDocumento']);
   assert.match(d, /\[APARTE\]/);

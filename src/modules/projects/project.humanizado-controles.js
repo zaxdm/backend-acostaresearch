@@ -149,7 +149,55 @@ function avisosDelParrafo(id, original, nuevo, tramos = null) {
   if (perdidas.length > 0) {
     avisos.push(`¶${id}: se perdió ${perdidas.map((r) => `«${r}»`).join(', ')}; el texto tiene que seguir remitiendo a ella`);
   }
+  avisos.push(...avisosDeRitmo(id, original, nuevo));
   avisos.push(...avisosDeMolde(id, nuevo));
+  return avisos;
+}
+
+/** Palabras de una oración, sin contar las claves de cita. */
+const palabrasDe = (oracion) =>
+  String(oracion)
+    .replace(/\[AR[0-9A-F]{8}(?::[^\]\n]{1,40})?\]/gi, '')
+    .split(/\s+/)
+    .filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+
+/** Tope de una oración y lo que cuenta como larga, de la regla 2 de la receta (4.5). */
+const ORACION_TOPE = 55;
+const ORACION_LARGA = 40;
+/** Media por debajo de la cual el párrafo quedó partido en frases cortas, lo que subió la IA (8-dic-2026). */
+const MEDIA_CORTA = 20;
+
+/**
+ * El ritmo que pide la receta (11-dic-2026, para llegar a 0 % a la primera):
+ * ninguna oración de más de unas 55 palabras, sin rachas de tres largas, y
+ * sin partir en frases cortas un párrafo que no las tenía. Avisos, no rechazos:
+ * con ChatGPT tampoco se rechaza (no entra en `avisosDeMolde`).
+ */
+function avisosDeRitmo(id, original, nuevo) {
+  const avisos = [];
+  const largos = oraciones(nuevo).map(palabrasDe).filter((n) => n > 0);
+  if (largos.length === 0) return avisos;
+  const enorme = Math.max(...largos);
+  if (enorme > ORACION_TOPE) {
+    avisos.push(`¶${id}: tiene una oración de ${enorme} palabras; pártela donde cambia la idea (tope de unas ${ORACION_TOPE})`);
+  }
+  let racha = 0;
+  let peor = 0;
+  for (const n of largos) {
+    racha = n >= ORACION_LARGA ? racha + 1 : 0;
+    peor = Math.max(peor, racha);
+  }
+  if (peor >= 3) {
+    avisos.push(`¶${id}: ${peor} oraciones seguidas de ${ORACION_LARGA} palabras o más; alterna con una de largo medio`);
+  }
+  const media = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  const antes = oraciones(original).map(palabrasDe).filter((n) => n > 0);
+  if (largos.length >= 3 && media(largos) < MEDIA_CORTA && antes.length > 0 && media(antes) >= MEDIA_CORTA) {
+    avisos.push(
+      `¶${id}: quedó partido en frases cortas (media de ${Math.round(media(largos))} palabras); eso sube la IA. Funde ` +
+        'las oraciones (media de 30 a 37 palabras), con largos desiguales',
+    );
+  }
   return avisos;
 }
 
@@ -395,6 +443,28 @@ const decimales = (texto) =>
 function avisosDeConjunto(entradas) {
   const avisos = [];
   const lista = entradas.map(([id, texto]) => [String(id), String(texto)]);
+
+  // La misma apertura en tres o más párrafos humanizados (regla ENTRE BLOQUES de la 4.5, 11-dic-2026).
+  const porApertura = new Map();
+  for (const [id, t] of lista) {
+    const a = apertura(t);
+    if (a.split(' ').length < 2) continue;
+    porApertura.set(a, [...(porApertura.get(a) ?? []), `¶${id}`]);
+  }
+  for (const [a, ids] of porApertura) {
+    if (ids.length >= 3) {
+      avisos.push(`${ids.join(', ')} empiezan igual («${a}…»): deja así uno y que los demás entren de otra forma`);
+    }
+  }
+  const comienzo = (t) => t.replace(/\[AR[0-9A-F]{8}(?::[^\]\n]{1,40})?\]/gi, '').trim().toLowerCase();
+  const conConector = lista.filter(([, t]) => CONECTOR_DE_ENTRADA.test(comienzo(t))).map(([id]) => `¶${id}`);
+  if (conConector.length > Math.max(3, Math.round(lista.length / 5))) {
+    avisos.push(
+      `${conConector.length} párrafos humanizados abren con un conector («asimismo», «por su parte», «en ese ` +
+        `sentido»…): ${conConector.slice(0, 8).join(', ')}${conConector.length > 8 ? '…' : ''}. Que la mayoría ` +
+        'empiece por quién o qué',
+    );
+  }
 
   const conCierre = lista.filter(([, t]) => CIERRE_DE_MOLDE.test(t)).map(([id]) => `¶${id}`);
   if (conCierre.length >= 2) {

@@ -66,6 +66,16 @@ sustituir('../src/modules/references/reference.service', {
   porClaves: async (claves) => (claves.includes(FUENTE.ref) ? [FUENTE] : []),
 });
 
+// Huella IA (11-dic-2026): apagada salvo en su prueba; ahí se le dice qué probabilidad da a cada texto.
+const huellaFalsa = { activa: false, pedidos: [], probabilidad: () => 0 };
+sustituir('../src/modules/huella/huella.parrafos', {
+  configurado: () => huellaFalsa.activa,
+  puntuar: async (parrafos) => {
+    huellaFalsa.pedidos.push(...parrafos);
+    return { p: parrafos.map((x) => huellaFalsa.probabilidad(x.texto)), cuenta: 0.9 };
+  },
+});
+
 const servicio = require('../src/modules/projects/documento.service');
 const documento = require('../src/modules/projects/project.documento');
 
@@ -417,31 +427,67 @@ test('volver a subir el Word conserva lo humanizado, y el ya revisado no cuenta 
   assert.equal(revisado.humanizadosPerdidos, 0);
 });
 
-test('el reporte de IA ya no se acepta: humanizar es toda la prosa, por bloques y sin reporte', async () => {
+test('el reporte de IA (Turnitin o Huella) vuelve: opcional, solo lo marcado, y rehace lo humanizado que sigue marcado', async () => {
   const reporteIa = require('../src/modules/projects/project.reporte-ia');
-  const prosa =
+  const marcado =
+    'La inteligencia artificial generativa transforma de manera profunda los procesos educativos en las ' +
+    'instituciones de educación inicial del país durante los últimos años de la década.';
+  const limpio =
     'Este párrafo lo escribió la autora con sus palabras y sirve de muestra de cómo escribe ella cuando ' +
     'nadie la ayuda, con oraciones largas y conectores propios que usa siempre.';
-  await servicio.subir({ userId: 'u1', productCode: 'METODO', buffer: docx([prosa, 'Corto.']), nombre: 't.docx' });
+  await servicio.subir({ userId: 'u1', productCode: 'METODO', buffer: docx([marcado, limpio]), nombre: 't.docx' });
 
+  // Lo que el lector devuelve: las palabras del texto y cuáles marcó (todo el primer párrafo).
+  const palabrasDe = (t) => t.split(/\s+/).map(reporteIa.normalizar).filter(Boolean);
+  const reporteDe = (marcadoTexto, fuente) => {
+    const a = palabrasDe(marcadoTexto);
+    const b = palabrasDe(limpio);
+    return { tipo: 'ia', fuente, porcentaje: 33, palabras: [...a, ...b].join(' '), ia: '1'.repeat(a.length) + '0'.repeat(b.length) };
+  };
   const leerReal = reporteIa.leer;
-  reporteIa.leer = async () => ({ tipo: 'ia', porcentaje: 60, palabras: 'una dos tres', ia: '111' });
   try {
-    await assert.rejects(
-      servicio.subirReporte({ userId: 'u1', productCode: 'METODO', buffer: Buffer.from('%PDF-'), nombre: 'ia.pdf' }),
-      (e) => e instanceof reporteIa.ReporteNoValido && /reporte de SIMILITUD/.test(e.message),
-    );
+    reporteIa.leer = async () => reporteDe(marcado, 'turnitin');
+    const subido = await servicio.subirReporte({ userId: 'u1', productCode: 'METODO', buffer: Buffer.from('%PDF-'), nombre: 'ia.pdf' });
+    assert.equal(subido.tipo, 'ia');
+    assert.equal(subido.fuente, 'turnitin');
+    assert.equal(subido.marcados, 1);
+
+    const leido = await servicio.ver('u1', 'METODO', { soloMarcados: true });
+    assert.equal(leido.tipoReporte, 'ia');
+    assert.equal(leido.reporteIa.fuente, 'turnitin');
+    assert.deepEqual(leido.lineas.map((l) => l.split(' ')[0]), ['¶1']);
+    assert.match(await servicio.aviso('u1', 'METODO'), /reporte de IA de Turnitin \(33 %\)/);
+
+    // Se humaniza ¶1 y ya no queda nada.
+    const nuevo =
+      'En las aulas de inicial del país, durante los últimos años de la década, la inteligencia artificial ' +
+      'generativa cambió de raíz cómo se enseña y cómo se aprende en esas instituciones educativas.';
+    const r = await servicio.humanizar('u1', 'METODO', [{ p: 1, texto: nuevo }]);
+    assert.equal(r.guardados, 1, JSON.stringify(r.rechazados));
+    assert.equal(r.marcadosPor, 'ia');
+    assert.equal(r.marcadosPendientes, 0);
+    assert.equal((await servicio.ver('u1', 'METODO', { soloMarcados: true })).lineas.length, 0);
+
+    // Segunda pasada: el reporte de Huella del Word humanizado sigue marcando ¶1 → vuelve, con su texto nuevo.
+    await new Promise((listo) => setTimeout(listo, 5));
+    reporteIa.leer = async () => reporteDe(nuevo, 'huella');
+    const otra = await servicio.subirReporte({ userId: 'u1', productCode: 'METODO', buffer: Buffer.from('%PDF-'), nombre: 'huella.pdf' });
+    assert.equal(otra.fuente, 'huella');
+    assert.equal(otra.marcados, 1);
+    const segunda = await servicio.ver('u1', 'METODO', { soloMarcados: true });
+    assert.equal(segunda.lineas.length, 1);
+    assert.match(segunda.lineas[0], /ya humanizado, pero el reporte lo sigue marcando/);
+    assert.match(segunda.lineas[0], /cambió de raíz/);
   } finally {
     reporteIa.leer = leerReal;
   }
-  assert.equal(disco.has('p1:reporteIa'), false);
 
-  // Uno guardado de antes no cuenta: «solo lo marcado» es toda la prosa aún sin humanizar.
+  // Uno guardado antes de retirarlo (sin «fuente») no cuenta: «solo lo marcado» es toda la prosa.
   disco.set('p1:reporteIa', { tipo: 'ia', porcentaje: 60, palabras: 'x', ia: '1' });
-  const leido = await servicio.ver('u1', 'METODO', { soloMarcados: true });
-  assert.equal(leido.tipoReporte, 'todo');
-  assert.equal(leido.reporteIa, undefined);
-  assert.deepEqual(leido.lineas.map((l) => l.slice(0, 2)), ['¶1']);
+  disco.delete('p1:reescritos');
+  const sinReporte = await servicio.ver('u1', 'METODO', { soloMarcados: true });
+  assert.equal(sinReporte.tipoReporte, 'todo');
+  assert.equal(sinReporte.reporteIa, undefined);
   assert.doesNotMatch(await servicio.aviso('u1', 'METODO'), /reporte de IA/);
 });
 
@@ -571,4 +617,51 @@ test('el reporte recién subido se queda aunque el Word que llega después sea o
   disco.set('p1:reporteSimilitud', { tipo: 'similitud', porcentaje: 18, subidoAt: new Date().toISOString() });
   await servicio.subir({ userId: 'u1', productCode: 'METODO', buffer: docx(TESIS_B), nombre: 'b.docx' });
   assert.equal(disco.get('p1:reporteSimilitud')?.porcentaje, 18);
+});
+
+test('Huella mide lo recién humanizado con sus vecinos: lo alto se pide rehacer una vez y luego se deja', async () => {
+  const largo = (tema) =>
+    `En el estudio sobre ${tema} participaron docentes de tres instituciones públicas de la región, quienes ` +
+    'respondieron un cuestionario aplicado durante el segundo semestre del año académico en curso.';
+  await servicio.subir({
+    userId: 'u1',
+    productCode: 'METODO',
+    buffer: docx([largo('lectura'), largo('escritura'), largo('cálculo')]),
+    nombre: 't.docx',
+  });
+  huellaFalsa.activa = true;
+  huellaFalsa.pedidos = [];
+  huellaFalsa.probabilidad = (t) => (/SIGUE IA/.test(t) ? 0.97 : 0.1);
+  try {
+    const nuevo = (extra) =>
+      'Docentes de tres instituciones públicas de la región respondieron, durante el segundo semestre del año ' +
+      `académico en curso, el cuestionario aplicado en el estudio sobre escritura ${extra}.`;
+    const r = await servicio.humanizar('u1', 'METODO', [{ p: 2, texto: nuevo('SIGUE IA') }]);
+    assert.equal(r.guardados, 1, JSON.stringify(r.rechazados));
+    // Un solo pedido, con el final del párrafo de antes y el comienzo del de después.
+    assert.equal(huellaFalsa.pedidos.length, 1);
+    assert.match(huellaFalsa.pedidos[0].antes, /lectura/);
+    assert.match(huellaFalsa.pedidos[0].despues, /cálculo/);
+    assert.deepEqual(r.huella.altos, [{ p: 2, probabilidad: 0.97 }]);
+    assert.deepEqual(r.huella.siguen, []);
+
+    // Rehecho y todavía alto: ya no se pide más.
+    const otra = await servicio.humanizar('u1', 'METODO', [{ p: 2, texto: nuevo('y SIGUE IA') }]);
+    assert.deepEqual(otra.huella.altos, []);
+    assert.deepEqual(otra.huella.siguen, [{ p: 2, probabilidad: 0.97 }]);
+
+    // Y bajo, queda limpio.
+    const limpio = await servicio.humanizar('u1', 'METODO', [{ p: 2, texto: nuevo('al fin') }]);
+    assert.deepEqual(limpio.huella, { medidos: 1, altos: [], siguen: [] });
+    assert.equal(disco.get('p1:reescritos')['2'].huellaAlta, undefined);
+  } finally {
+    huellaFalsa.activa = false;
+  }
+});
+
+test('sin Huella configurada se guarda igual y no se mide nada', async () => {
+  await servicio.subir({ userId: 'u1', productCode: 'METODO', buffer: docx(['Cabe destacar que crece.']), nombre: 'a.docx' });
+  const r = await servicio.humanizar('u1', 'METODO', [{ p: 1, texto: 'Crece.' }]);
+  assert.equal(r.guardados, 1);
+  assert.equal(r.huella, null);
 });

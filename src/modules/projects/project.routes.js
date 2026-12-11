@@ -454,7 +454,7 @@ router.post(
       throw new ForbiddenError('Tu licencia no está vigente, así que no se puede guardar el documento.');
     }
 
-    // El mismo enlace recibe el reporte de similitud de Turnitin, que es un PDF. El de IA se rechaza.
+    // El mismo enlace recibe los reportes en PDF: el de similitud y el de IA de Turnitin, y el de Huella IA.
     if (reporteIa.esPdf(req.body)) {
       let reporte;
       try {
@@ -1046,27 +1046,29 @@ router.post(
   }),
 );
 
-/** Lo que se le dice al subir un reporte de Turnitin (de IA o de similitud) por el enlace de Claude. */
+/** Lo que se le dice al subir un reporte (de IA o de similitud, de Turnitin o de Huella) por el enlace de Claude. */
 function mensajeDeReporte(reporte) {
   const similitud = reporte.tipo === 'similitud';
+  const huella = reporte.fuente === 'huella';
   const cuanto =
     reporte.porcentaje === null
       ? similitud
         ? 'sin porcentaje legible'
         : 'menos del 20 % detectado como IA'
       : `${reporte.porcentaje} % ${similitud ? 'de similitud' : 'detectado como IA'}`;
+  const deQue = similitud ? 'de similitud' : huella ? 'de Huella IA' : 'de IA';
   if (reporte.porLeer) {
     const minutos = Math.max(1, Math.ceil((reporte.porLeer * 2.5) / 60));
     return (
-      `Reporte ${similitud ? 'de similitud' : 'de IA'} guardado: ${cuanto}. Turnitin trae tu tesis como imagen, así que ` +
+      `Reporte ${deQue} guardado: ${cuanto}. Turnitin trae tu tesis como imagen, así que ` +
       `la estamos leyendo hoja por hoja (${reporte.porLeer} hojas, unos ${minutos} min). Cuando pase ese rato, vuelve ` +
       'a tu conversación y di «ya lo subí».'
     );
   }
   const marcados = reporte.hayDocumento
-    ? ` Turnitin marcó ${reporte.marcados} párrafos de tu documento.`
+    ? ` ${huella ? 'Huella' : 'Turnitin'} marcó ${reporte.marcados} párrafos de tu documento.`
     : ' Si tu tesis está guardada en tu proyecto, Claude la cruza con tus capítulos; si es un Word aparte, súbelo también.';
-  return `Reporte ${similitud ? 'de similitud' : 'de IA'} guardado: ${cuanto}.${marcados} Vuelve a tu conversación y di «ya lo subí».`;
+  return `Reporte ${deQue} guardado: ${cuanto}.${marcados} Vuelve a tu conversación y di «ya lo subí».`;
 }
 
 /** Lo que se le dice al subir el documento, desde el perfil o desde el enlace de Claude. */

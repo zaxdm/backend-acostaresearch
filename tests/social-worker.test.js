@@ -371,3 +371,8 @@ test('Instagram/Messenger: la agenda del 923 no se consulta fuera de WhatsApp', 
   await p.worker.procesar(copy(p.trabajo), p.lock());
   assert.equal(p.pensamientos(), 1); assert.equal(p.trabajo.estado, 'ENVIADO');
 });
+test('el adjunto se guarda con su nombre y no como «Adjunto no procesado»', async () => {
+  const p = preparar();
+  await p.worker.recibir([{ ...p.evento, evento: 'mid-foto', texto: '', adjunto: '📷 Foto: mi pago' }]);
+  assert.equal(p.trabajos.at(-1).texto, '📷 Foto: mi pago');
+});

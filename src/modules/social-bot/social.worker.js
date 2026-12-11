@@ -49,7 +49,7 @@ function crearWorker({ db, engine, transport, config, ahora = () => new Date(), 
           } });
           await tx.socialTrabajo.create({ data: {
             clave, conversacionId: c.id, autor: e.eco ? 'ADMIN' : 'CLIENTE',
-            texto: (e.texto || '(Adjunto no procesado)').slice(0, 4000), evento: e,
+            texto: ((e.adjunto && e.texto ? `${e.adjunto}\n${e.texto}` : e.texto || e.adjunto) || '(Adjunto no procesado)').slice(0, 4000), evento: e,
             estado: propio ? 'IGNORADO' : e.eco ? 'ENVIADO' : 'PENDIENTE',
             metaId: e.eco ? e.evento : null, revision: c.revision,
           } });
@@ -63,7 +63,7 @@ function crearWorker({ db, engine, transport, config, ahora = () => new Date(), 
             ...(!e.eco && e.tipo === 'privado' && (!c.ultimoDelClienteAt || mensajeAt > c.ultimoDelClienteAt) ? { ultimoDelClienteAt: mensajeAt } : {}),
             // Un eco humano es alguien del equipo escribiendo desde la app de Meta: su turno dura 2 horas.
             ...(e.eco ? { humano: true, humanoHasta: new Date(ahora().getTime() + TURNO_EQUIPO_MS), revision: { increment: 1 }, lease: null, busyUntil: null,
-              historial: [...c.historial, { rol: 'asistente', texto: e.texto || '(Adjunto enviado por el equipo)' }].slice(-20),
+              historial: [...c.historial, { rol: 'asistente', texto: e.texto || (e.adjunto ? `(El equipo envió: ${e.adjunto})` : '(Adjunto enviado por el equipo)') }].slice(-20),
             } : {}),
           } });
           await notificar(tx, c, e, clave);

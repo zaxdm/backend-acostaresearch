@@ -57,6 +57,29 @@ function extraerContactos(body, { whatsappPhoneNumberId } = {}) {
   return contactos;
 }
 
+// Qué mandó cuando no es texto (11-dic-2026): se muestra «📷 Foto», «📄 Documento: x.pdf»…
+// en vez de «(Adjunto no procesado)». El bot sigue sin leerlos: van al equipo como antes.
+const corto = (t, n = 80) => { const s = cadena(t).replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
+function adjuntoWhatsapp(m) {
+  const pie = (x) => (x?.caption ? `: ${corto(x.caption)}` : '');
+  switch (m?.type) {
+    case 'image': return `📷 Foto${pie(m.image)}`;
+    case 'video': return `🎥 Video${pie(m.video)}`;
+    case 'audio': return m.audio?.voice ? '🎤 Nota de voz' : '🎵 Audio';
+    case 'document': return `📄 Documento${m.document?.filename ? `: ${corto(m.document.filename, 60)}` : ''}${m.document?.caption ? ` · ${corto(m.document.caption)}` : ''}`;
+    case 'sticker': return '💟 Sticker';
+    case 'location': return `📍 Ubicación${m.location?.name ? `: ${corto(m.location.name)}` : ''}`;
+    case 'contacts': return `👤 Contacto${m.contacts?.[0]?.name?.formatted_name ? `: ${corto(m.contacts[0].name.formatted_name, 60)}` : ''}`;
+    case 'order': return '🛒 Pedido';
+    default: return m?.type && m.type !== 'text' ? '📎 Archivo o mensaje no compatible' : '';
+  }
+}
+const ADJUNTO_META = { image: '📷 Foto', video: '🎥 Video', audio: '🎤 Audio', file: '📄 Documento', location: '📍 Ubicación', fallback: '🔗 Enlace', share: '🔗 Publicación compartida', story_mention: '📣 Te mencionó en su historia', reel: '🎬 Reel', ig_reel: '🎬 Reel', template: '📎 Mensaje' };
+function adjuntoMeta(message) {
+  const tipos = lista(message?.attachments).map((a) => (message?.sticker_id && a?.type === 'image' ? '💟 Sticker' : ADJUNTO_META[a?.type] || '📎 Archivo'));
+  return [...new Set(tipos)].join(' · ');
+}
+
 function extraerEventos(body, { facebookPageId, instagramAccountId, whatsappPhoneNumberId } = {}) {
   const eventos = [];
   if (body?.object === 'whatsapp_business_account') {
@@ -68,12 +91,15 @@ function extraerEventos(body, { facebookPageId, instagramAccountId, whatsappPhon
       const eco = change.field === 'smb_message_echoes';
       if (!eco && change.field !== 'messages') continue;
       for (const message of lista(eco ? value.message_echoes : value.messages)) {
+        // Una reacción (👍 sobre un mensaje) no es un mensaje nuevo: ni el bot ni el equipo la contestan.
+        if (message?.type === 'reaction') continue;
         const contacto = cadena(eco ? message?.to : message?.from);
         if (!/^\d{5,20}$/.test(contacto) || !message.id) continue;
         const prueba = !eco && (message.button?.payload || message.interactive?.button_reply?.id || message.interactive?.list_reply?.id) === 'ACOSTA_PRUEBA';
         eventos.push({
           canal: 'whatsapp', cuenta: cadena(whatsappPhoneNumberId), contacto,
           evento: cadena(message.id), texto: prueba ? 'Quiero probar gratis' : textoWhatsapp(message), nombre: nombres.get(contacto) || '',
+          ...(adjuntoWhatsapp(message) && !textoWhatsapp(message) ? { adjunto: adjuntoWhatsapp(message) } : {}),
           tipo: 'privado', eco, timestamp: fecha(message.timestamp, 's'),
           ...(prueba ? { accion: 'prueba' } : {}),
         });
@@ -104,6 +130,7 @@ function extraerEventos(body, { facebookPageId, instagramAccountId, whatsappPhon
       eventos.push({
         canal, cuenta: cadena(propia), contacto, evento: id,
         texto: prueba ? 'Quiero probar gratis' : cadena(message?.text || postback?.title || postback?.payload).trim(), nombre: '',
+        ...(adjuntoMeta(message) ? { adjunto: adjuntoMeta(message) } : {}),
         tipo: 'privado', eco, timestamp: fecha(messaging.timestamp),
         ...(message?.app_id ? { appId: cadena(message.app_id) } : {}),
         ...(prueba ? { accion: 'prueba' } : {}),

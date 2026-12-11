@@ -251,3 +251,23 @@ test('lee la agenda del WhatsApp Business (smb_app_state_sync) solo del número 
   ]);
   assert.deepEqual(extraerContactos(cuerpo('otro'), { whatsappPhoneNumberId: '923' }), []);
 });
+
+test('WhatsApp: fotos, documentos, audios y videos se nombran; las reacciones no son mensajes (11-dic-2026)', () => {
+  const msg = (m) => ({ object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: {
+    metadata: { phone_number_id: '923' }, messages: [{ from: '51911222333', id: `wamid.${m.type}`, timestamp: '1797000000', ...m }] } }] }] });
+  const uno = (m) => extraerEventos(msg(m), { whatsappPhoneNumberId: '923' })[0];
+  assert.equal(uno({ type: 'image', image: { caption: 'mi pago' } }).adjunto, '📷 Foto: mi pago');
+  assert.equal(uno({ type: 'image', image: {} }).texto, '');
+  assert.equal(uno({ type: 'document', document: { filename: 'tesis.docx' } }).adjunto, '📄 Documento: tesis.docx');
+  assert.equal(uno({ type: 'audio', audio: { voice: true } }).adjunto, '🎤 Nota de voz');
+  assert.equal(uno({ type: 'video', video: {} }).adjunto, '🎥 Video');
+  assert.equal(uno({ type: 'sticker', sticker: {} }).adjunto, '💟 Sticker');
+  assert.equal(uno({ type: 'text', text: { body: 'hola' } }).adjunto, undefined);
+  assert.equal(uno({ type: 'reaction', reaction: { emoji: '👍' } }), undefined);
+});
+test('Messenger e Instagram: los adjuntos se nombran por su tipo', () => {
+  const cuerpo = (message) => ({ object: 'page', entry: [{ id: 'pg', messaging: [{ sender: { id: 'u1' }, recipient: { id: 'pg' }, timestamp: 1797000000000, message: { mid: 'm1', ...message } }] }] });
+  assert.equal(extraerEventos(cuerpo({ attachments: [{ type: 'image' }, { type: 'image' }] }), { facebookPageId: 'pg' })[0].adjunto, '📷 Foto');
+  assert.equal(extraerEventos(cuerpo({ attachments: [{ type: 'file' }] }), { facebookPageId: 'pg' })[0].adjunto, '📄 Documento');
+  assert.equal(extraerEventos(cuerpo({ text: 'hola' }), { facebookPageId: 'pg' })[0].adjunto, undefined);
+});

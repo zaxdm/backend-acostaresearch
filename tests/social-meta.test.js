@@ -271,3 +271,35 @@ test('Messenger e Instagram: los adjuntos se nombran por su tipo', () => {
   assert.equal(extraerEventos(cuerpo({ attachments: [{ type: 'file' }] }), { facebookPageId: 'pg' })[0].adjunto, '📄 Documento');
   assert.equal(extraerEventos(cuerpo({ text: 'hola' }), { facebookPageId: 'pg' })[0].adjunto, undefined);
 });
+
+test('Adjuntos: se guarda lo necesario para descargarlos desde la app', () => {
+  const msg = (m) => ({ object: 'whatsapp_business_account', entry: [{ changes: [{ field: 'messages', value: {
+    metadata: { phone_number_id: '923' }, messages: [{ from: '51911222333', id: 'wamid.x', timestamp: '1797000000', ...m }] } }] }] });
+  const uno = (m) => extraerEventos(msg(m), { whatsappPhoneNumberId: '923' })[0];
+  assert.deepEqual(uno({ type: 'document', document: { id: '123456', mime_type: 'application/pdf', filename: 'tesis.pdf' } }).media,
+    { id: '123456', tipo: 'document', mime: 'application/pdf', nombre: 'tesis.pdf' });
+  assert.equal(uno({ type: 'image', image: { id: '../x' } }).media, undefined);
+  assert.equal(uno({ type: 'location', location: {} }).media, undefined);
+  const fb = { object: 'page', entry: [{ id: 'pg', messaging: [{ sender: { id: 'u1' }, recipient: { id: 'pg' }, timestamp: 1797000000000,
+    message: { mid: 'm1', attachments: [{ type: 'file', payload: { url: 'https://cdn.fbsbx.com/v/t59/a.pdf' } }] } }] }] };
+  assert.deepEqual(extraerEventos(fb, { facebookPageId: 'pg' })[0].media, { url: 'https://cdn.fbsbx.com/v/t59/a.pdf', tipo: 'document', mime: '', nombre: '' });
+});
+
+test('descargarMedia: WhatsApp pide la dirección a Meta y la baja con el token; no sigue direcciones ajenas', async () => {
+  const { descargarMedia } = require('../src/modules/social-bot/social.meta');
+  const llamadas = [];
+  const fetchImpl = async (url, opciones) => {
+    llamadas.push([url, opciones.headers.Authorization]);
+    if (url.startsWith('https://graph.facebook.com/')) return { ok: true, status: 200, json: async () => ({ url: 'https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1', mime_type: 'application/pdf' }) };
+    return { ok: true, status: 200, body: {}, headers: new Map([['content-length', '10']]) };
+  };
+  const r = await descargarMedia({ id: '123' }, { canal: 'whatsapp', token: 'tk', fetchImpl });
+  assert.equal(r.mime, 'application/pdf');
+  assert.equal(r.largo, 10);
+  assert.deepEqual(llamadas.map((l) => l[1]), ['Bearer tk', 'Bearer tk']);
+  await assert.rejects(descargarMedia({ url: 'https://evil.example.com/a.pdf' }, { canal: 'facebook', token: 'tk', fetchImpl }), MetaError);
+  await assert.rejects(descargarMedia({ url: 'http://cdn.fbsbx.com/a.pdf' }, { canal: 'facebook', token: 'tk', fetchImpl }), MetaError);
+  await assert.rejects(descargarMedia({ id: 'x/../y' }, { canal: 'whatsapp', token: 'tk', fetchImpl }), MetaError);
+  const caducado = async () => ({ ok: false, status: 400, json: async () => ({ error: { code: 100 } }) });
+  await assert.rejects(descargarMedia({ id: '123' }, { canal: 'whatsapp', token: 'tk', fetchImpl: caducado }), /30 días/);
+});

@@ -74,6 +74,20 @@ function adjuntoWhatsapp(m) {
     default: return m?.type && m.type !== 'text' ? '📎 Archivo o mensaje no compatible' : '';
   }
 }
+// Lo necesario para descargar el archivo desde la app (11-dic-2026): en WhatsApp, el id del
+// archivo en Meta (vale unos 30 días); en Messenger e Instagram, la dirección del archivo.
+const MEDIA_WA = ['image', 'video', 'audio', 'document', 'sticker'];
+function mediaWhatsapp(m) {
+  const x = MEDIA_WA.includes(m?.type) ? m[m.type] : null;
+  const id = cadena(x?.id);
+  if (!/^\d{1,40}$/.test(id)) return null;
+  return { id, tipo: m.type, mime: cadena(x.mime_type).slice(0, 120), nombre: cadena(x.filename).slice(0, 200) };
+}
+const MEDIA_META = { image: 'image', video: 'video', audio: 'audio', file: 'document' };
+function mediaMeta(message) {
+  const a = lista(message?.attachments).find((x) => MEDIA_META[x?.type] && /^https:\/\//.test(cadena(x?.payload?.url)));
+  return a ? { url: cadena(a.payload.url).slice(0, 2000), tipo: message?.sticker_id ? 'sticker' : MEDIA_META[a.type], mime: '', nombre: '' } : null;
+}
 const ADJUNTO_META = { image: '📷 Foto', video: '🎥 Video', audio: '🎤 Audio', file: '📄 Documento', location: '📍 Ubicación', fallback: '🔗 Enlace', share: '🔗 Publicación compartida', story_mention: '📣 Te mencionó en su historia', reel: '🎬 Reel', ig_reel: '🎬 Reel', template: '📎 Mensaje' };
 function adjuntoMeta(message) {
   const tipos = lista(message?.attachments).map((a) => (message?.sticker_id && a?.type === 'image' ? '💟 Sticker' : ADJUNTO_META[a?.type] || '📎 Archivo'));
@@ -100,6 +114,7 @@ function extraerEventos(body, { facebookPageId, instagramAccountId, whatsappPhon
           canal: 'whatsapp', cuenta: cadena(whatsappPhoneNumberId), contacto,
           evento: cadena(message.id), texto: prueba ? 'Quiero probar gratis' : textoWhatsapp(message), nombre: nombres.get(contacto) || '',
           ...(adjuntoWhatsapp(message) && !textoWhatsapp(message) ? { adjunto: adjuntoWhatsapp(message) } : {}),
+          ...(mediaWhatsapp(message) ? { media: mediaWhatsapp(message) } : {}),
           tipo: 'privado', eco, timestamp: fecha(message.timestamp, 's'),
           ...(prueba ? { accion: 'prueba' } : {}),
         });
@@ -131,6 +146,7 @@ function extraerEventos(body, { facebookPageId, instagramAccountId, whatsappPhon
         canal, cuenta: cadena(propia), contacto, evento: id,
         texto: prueba ? 'Quiero probar gratis' : cadena(message?.text || postback?.title || postback?.payload).trim(), nombre: '',
         ...(adjuntoMeta(message) ? { adjunto: adjuntoMeta(message) } : {}),
+        ...(mediaMeta(message) ? { media: mediaMeta(message) } : {}),
         tipo: 'privado', eco, timestamp: fecha(messaging.timestamp),
         ...(message?.app_id ? { appId: cadena(message.app_id) } : {}),
         ...(prueba ? { accion: 'prueba' } : {}),
@@ -356,4 +372,35 @@ async function mensajesRecientes({ token, version = 'v25.0', facebookPageId, des
   return eventos;
 }
 
-module.exports = { firmaValida, extraerEventos, extraerContactos, enviar, publicacion, comentariosRecientes, mensajesRecientes, MetaError, MAX_TEXT, ventanaAbierta };
+// Solo servidores de archivos de Meta: la dirección viene del webhook y no se sigue a otro sitio.
+const HOST_META = /(^|\.)(fbcdn\.net|fbsbx\.com|cdninstagram\.com|whatsapp\.net|facebook\.com)$/i;
+const MAX_MEDIA = 100 * 1024 * 1024;
+/**
+ * Descarga un archivo que mandó el cliente. WhatsApp: pide a Meta la dirección del id y lo baja
+ * con el token. Messenger/Instagram: baja la dirección del webhook (caduca a los pocos días).
+ * Devuelve la respuesta de fetch (para pasarla tal cual) o lanza MetaError.
+ */
+async function descargarMedia(media, { canal, token, version = 'v25.0', fetchImpl = fetch, timeoutMs = 30000 } = {}) {
+  let url = cadena(media?.url);
+  let mime = cadena(media?.mime);
+  const cabeceras = {};
+  if (canal === 'whatsapp') {
+    const id = cadena(media?.id);
+    if (!token || !/^\d{1,40}$/.test(id) || !/^v\d+\.\d+$/.test(version)) throw new MetaError('Archivo no disponible.', { permanente: true });
+    const r = await fetchImpl(`${GRAPH}/${version}/${id}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(timeoutMs) });
+    const b = await r.json().catch(() => null);
+    if (!r.ok || !b?.url) throw new MetaError('Meta ya no tiene este archivo (WhatsApp los guarda unos 30 días).', { status: r.status, permanente: true });
+    url = cadena(b.url); mime = cadena(b.mime_type) || mime;
+    cabeceras.Authorization = `Bearer ${token}`;
+  }
+  let host = '';
+  try { const u = new URL(url); host = u.protocol === 'https:' ? u.hostname : ''; } catch { host = ''; }
+  if (!HOST_META.test(host)) throw new MetaError('Archivo no disponible.', { permanente: true });
+  const r = await fetchImpl(url, { headers: cabeceras, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
+  if (!r.ok || !r.body) throw new MetaError('El archivo ya caducó en Meta.', { status: r.status, permanente: true });
+  const largo = Number(r.headers.get('content-length'));
+  if (largo > MAX_MEDIA) throw new MetaError('El archivo es demasiado grande.', { permanente: true });
+  return { respuesta: r, mime: mime || r.headers.get('content-type') || 'application/octet-stream', largo: Number.isFinite(largo) && largo > 0 ? largo : null };
+}
+
+module.exports = { descargarMedia, firmaValida, extraerEventos, extraerContactos, enviar, publicacion, comentariosRecientes, mensajesRecientes, MetaError, MAX_TEXT, ventanaAbierta };

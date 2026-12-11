@@ -2,6 +2,9 @@
 const { Router } = require('express');
 const { z } = require('zod');
 const { randomUUID } = require('node:crypto');
+const { Readable } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
+const meta = require('./social.meta');
 const env = require('../../config/env');
 const db = require('../../lib/prisma');
 const authenticate = require('../../middlewares/authenticate');
@@ -81,7 +84,9 @@ router.get('/conversaciones/:id', validate({ params }), asyncHandler(async (req,
   const mensajes = trabajos.reverse().flatMap((t) => {
     const comentario = t.autor === 'CLIENTE' && t.evento?.tipo === 'comentario' && c.canal !== 'whatsapp'
       ? { vigente: comentarioVigente(t.evento, ahora), privado: privados.has(t.evento.comentarioId) } : null;
-    const salida = [{ id: t.id, autor: t.autor, texto: t.texto, envio: t.autor === 'CLIENTE' ? 'RECIBIDO' : t.estado, createdAt: t.createdAt, error: t.error, comentario }];
+    const media = t.evento?.media;
+    const adjunto = media ? { tipo: media.tipo, nombre: media.nombre || null, mime: media.mime || null } : null;
+    const salida = [{ id: t.id, autor: t.autor, texto: t.texto, envio: t.autor === 'CLIENTE' ? 'RECIBIDO' : t.estado, createdAt: t.createdAt, error: t.error, comentario, adjunto }];
     if (t.respuesta && t.autor === 'CLIENTE') salida.push({ id: `${t.id}-bot`, autor: 'BOT', texto: t.respuesta, envio: t.estado, createdAt: t.updatedAt, error: t.error });
     return salida;
   });
@@ -90,6 +95,28 @@ router.get('/conversaciones/:id', validate({ params }), asyncHandler(async (req,
   const prueba = await db.socialPrueba.findUnique({ where: { contacto: c.clave }, select: { url: true, expiresAt: true } });
   const vista = Object.fromEntries(Object.keys(resumen).filter((k) => k !== 'clave').map((k) => [k, c[k]]));
   return ok(res, { ...vista, ventanaAbierta: Boolean(ventana(c.ultimoDelClienteAt, new Date())), mensajes, prueba });
+}));
+// El archivo que mandó el cliente (foto, documento, audio…), bajado de Meta en el momento.
+router.get('/conversaciones/:id/adjunto/:trabajo', validate({ params: params.extend({ trabajo: z.string().uuid() }) }), asyncHandler(async (req, res) => {
+  const c = await buscar(req.params.id);
+  const t = await db.socialTrabajo.findFirst({ where: { id: req.params.trabajo, conversacionId: c.id }, select: { evento: true } });
+  if (!t?.evento?.media) throw new NotFoundError('Este mensaje no tiene archivo.');
+  let archivo;
+  try {
+    archivo = await meta.descargarMedia(t.evento.media, {
+      canal: c.canal, version: env.SOCIAL_META_API_VERSION,
+      token: c.canal === 'whatsapp' ? env.SOCIAL_META_WHATSAPP_TOKEN : env.SOCIAL_META_PAGE_TOKEN,
+    });
+  } catch (e) {
+    if (e instanceof meta.MetaError) throw new NotFoundError(e.message);
+    throw e;
+  }
+  const nombre = (t.evento.media.nombre || `archivo-${req.params.trabajo.slice(0, 8)}`).replace(/[^\w.\- ()áéíóúñÁÉÍÓÚÑ]/g, '_');
+  res.setHeader('Content-Type', archivo.mime);
+  res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(nombre)}`);
+  res.setHeader('Cache-Control', 'private, max-age=3600');
+  if (archivo.largo) res.setHeader('Content-Length', String(archivo.largo));
+  await pipeline(Readable.fromWeb(archivo.respuesta.body), res);
 }));
 router.patch('/conversaciones/:id/modo', validate({ params, body: z.object({ humano: z.boolean() }).strict() }), asyncHandler(async (req, res) => {
   await buscar(req.params.id);

@@ -234,15 +234,16 @@ router.get('/contadores', validate({ query: z.object({ canal: z.enum(CANALES).op
 router.get('/resumen', asyncHandler(async (_req, res) => {
   const desde = inicioDelDia();
   const hoy = { gte: desde };
-  const [recibidos, personas, bot, equipo, compras, noCompraron, porCanal] = await Promise.all([
+  const [recibidos, personas, bot, equipo, compras, noCompraron] = await Promise.all([
     db.socialTrabajo.count({ where: { autor: 'CLIENTE', createdAt: hoy } }),
-    db.socialTrabajo.findMany({ where: { autor: 'CLIENTE', createdAt: hoy }, distinct: ['conversacionId'], select: { conversacionId: true } }),
+    db.socialTrabajo.findMany({ where: { autor: 'CLIENTE', createdAt: hoy }, distinct: ['conversacionId'], select: { conversacionId: true, conversacion: { select: { canal: true } } } }),
     db.socialTrabajo.count({ where: { autor: 'CLIENTE', estado: 'ENVIADO', updatedAt: hoy, AND: [{ respuesta: { not: null } }, { respuesta: { not: '' } }] } }),
     db.socialTrabajo.count({ where: { autor: 'ADMIN', createdAt: hoy, estado: { not: 'ERROR' } } }),
     db.socialConversacion.findMany({ where: { resultado: 'COMPRO', resultadoAt: hoy }, select: { resultadoProducto: true } }),
     db.socialConversacion.count({ where: { resultado: 'NO_COMPRO', resultadoAt: hoy } }),
-    Promise.all(CANALES.map(async (canal) => [canal, await db.socialConversacion.count({ where: { canal, ultimoDelClienteAt: hoy } })])),
   ]);
+  // Por red, las mismas personas de arriba (incluye quien solo comentó una publicación).
+  const porCanal = CANALES.map((canal) => [canal, personas.filter((x) => x.conversacion?.canal === canal).length]);
   const productos = {};
   for (const x of compras) productos[x.resultadoProducto || 'Otro'] = (productos[x.resultadoProducto || 'Otro'] || 0) + 1;
   return ok(res, { desde, recibidos, personas: personas.length, bot, equipo, compraron: compras.length, productos, noCompraron, porCanal: Object.fromEntries(porCanal) });

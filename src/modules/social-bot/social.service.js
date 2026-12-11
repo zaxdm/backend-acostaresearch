@@ -13,6 +13,12 @@ const { limpiarTexto, limpiarAviso } = require('./social.text');
 const hash = (...partes) => createHash('sha256').update(JSON.stringify(partes)).digest('hex');
 const identidad = (d) => hash(d.canal, d.cuenta, d.contacto);
 const tope = crearTopeDiario(env.SOCIAL_BOT_MAX_DIARIO);
+// Claude primero si tiene su clave; Gemini detrás si tiene la suya (11-dic-2026).
+const iaConfigurada = () => Boolean(env.SOCIAL_BOT_ANTHROPIC_KEY || env.SOCIAL_BOT_API_KEY);
+const modelosDelBot = () => [
+  ...(env.SOCIAL_BOT_ANTHROPIC_KEY ? [`anthropic:${env.SOCIAL_BOT_ANTHROPIC_MODEL}`] : []),
+  ...(env.SOCIAL_BOT_API_KEY ? [env.SOCIAL_BOT_MODEL] : []),
+];
 const resultado = (texto, extra = {}) => ({ success: true, texto, humano: false, pruebaUrl: '', ...extra });
 
 // ── Qué producto se prueba ──────────────────────────────────────────────────
@@ -97,11 +103,11 @@ async function atender(d) {
     let contrato;
     let prueba;
     if (d.tipo === 'comentario') {
-      if (!env.SOCIAL_BOT_API_KEY) throw new ConflictError('Falta configurar la IA del bot.');
+      if (!iaConfigurada()) throw new ConflictError('Falta configurar la IA del bot.');
       if (!tope.intentar()) throw new ConflictError('Se alcanzó el límite diario del bot.');
       const { planes } = await asistente.preciosVigentes();
       const generado = await generarConRespaldo({
-        modelos: [env.SOCIAL_BOT_MODEL], clave: env.SOCIAL_BOT_API_KEY,
+        modelos: modelosDelBot(), clave: env.SOCIAL_BOT_API_KEY, claveAnthropic: env.SOCIAL_BOT_ANTHROPIC_KEY,
         sistema: sistema({ planes, appUrl: env.APP_URL, pruebas: false }),
         mensajes: [{ rol: 'usuario', texto: pedidoComentario(d) }], maxTokens: 600,
       });
@@ -109,18 +115,19 @@ async function atender(d) {
       const limpio = limpiarTexto(privado, env.APP_URL);
       const humano = limpio.humano || !limpio.texto || generado.texto.includes('[[PERSONA]]');
       respuesta = resultado(limpio.texto.slice(0, 4000), { humano, estado: 'comentario', publico: humano ? '' : limpiarAviso(publico) });
-    } else if (d.accion === 'prueba' || (productosDePrueba() && aceptaInvitacion(actual.historial, d.texto))) {
+    // Sin producto de prueba configurado, quien la pide recibe respuesta normal y pasa al equipo (11-dic-2026).
+    } else if (productosDePrueba() && (d.accion === 'prueba' || aceptaInvitacion(actual.historial, d.texto))) {
       if (!solicitaPrueba(d.texto) && !aceptaInvitacion(actual.historial, d.texto)) throw new ValidationError('La persona debe solicitar la prueba explícitamente.');
       prueba = productoDePrueba(actual.historial, d.texto);
       if (!prueba) throw new ConflictError('No hay un producto de prueba configurado.');
       contrato = await contratoDelProducto(prueba.codigo);
       if (!contrato.planId) throw new ConflictError('El producto de prueba no está activo.');
     } else {
-      if (!env.SOCIAL_BOT_API_KEY) throw new ConflictError('Falta configurar la IA del bot.');
+      if (!iaConfigurada()) throw new ConflictError('Falta configurar la IA del bot.');
       if (!tope.intentar()) throw new ConflictError('Se alcanzó el límite diario del bot.');
       const { planes } = await asistente.preciosVigentes();
       const generado = await generarConRespaldo({
-        modelos: [env.SOCIAL_BOT_MODEL], clave: env.SOCIAL_BOT_API_KEY,
+        modelos: modelosDelBot(), clave: env.SOCIAL_BOT_API_KEY, claveAnthropic: env.SOCIAL_BOT_ANTHROPIC_KEY,
         sistema: sistema({ planes, appUrl: env.APP_URL, pruebas: Boolean(env.SOCIAL_BOT_TRIAL_PRODUCT) }),
         mensajes: [...actual.historial, { rol: 'usuario', texto: d.texto }], maxTokens: 600,
       });

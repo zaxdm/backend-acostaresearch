@@ -51,7 +51,7 @@ router.get('/estado', asyncHandler(async (_req, res) => {
   return ok(res, {
     porAtender,
     activo, webhookUrl: `${env.apiPublicUrl}${env.API_PREFIX}/social-bot/webhook`,
-    ia: env.SOCIAL_BOT_ENABLED && Boolean(env.SOCIAL_BOT_API_KEY), pruebas: Boolean(env.SOCIAL_BOT_ENABLED && env.SOCIAL_BOT_TRIAL_PRODUCT), cola,
+    ia: env.SOCIAL_BOT_ENABLED && Boolean(env.SOCIAL_BOT_API_KEY || env.SOCIAL_BOT_ANTHROPIC_KEY), pruebas: Boolean(env.SOCIAL_BOT_ENABLED && env.SOCIAL_BOT_TRIAL_PRODUCT), cola,
     canales: [
       canal('facebook', ['SOCIAL_META_APP_SECRET', 'SOCIAL_META_VERIFY_TOKEN', 'SOCIAL_META_FACEBOOK_PAGE_ID', 'SOCIAL_META_PAGE_TOKEN']),
       canal('instagram', ['SOCIAL_META_APP_SECRET', 'SOCIAL_META_VERIFY_TOKEN', 'SOCIAL_META_FACEBOOK_PAGE_ID', 'SOCIAL_META_INSTAGRAM_ID', 'SOCIAL_META_PAGE_TOKEN']),

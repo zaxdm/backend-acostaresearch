@@ -388,8 +388,10 @@ async function generarEnAnthropic({
   timeoutMs = 20_000,
   json = false,
   fetchImpl = fetch,
+  // Quien tenga clave propia de Claude la pasa aquí (el bot de redes, 11-dic-2026).
+  claveAnthropic,
 }) {
-  const clave = env.ANTHROPIC_API_KEY_HUMANIZADOR;
+  const clave = claveAnthropic || env.ANTHROPIC_API_KEY_HUMANIZADOR;
   // Sin clave no se pregunta: que la carrera pase al siguiente.
   if (!clave) throw new GeminiError('ANTHROPIC_API_KEY_HUMANIZADOR sin configurar', { status: 401 });
 

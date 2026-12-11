@@ -41,6 +41,9 @@ const schema = z.object({
   SOCIAL_BOT_SECRET: vacioComoAusente(z.string().min(32)),
   SOCIAL_BOT_API_KEY: vacioComoAusente(z.string()),
   SOCIAL_BOT_MODEL: z.string().default('gemini-3.1-flash-lite'),
+  // Con clave de Claude, el bot responde con Claude y Gemini queda de respaldo (11-dic-2026).
+  SOCIAL_BOT_ANTHROPIC_KEY: vacioComoAusente(z.string()),
+  SOCIAL_BOT_ANTHROPIC_MODEL: z.string().default('claude-opus-5-5'),
   // Un productCode para todas las pruebas, o uno por interés: «humanizador:HUMANIZADOR_ACADEMICO,tesis:METODO_DE_TESIS_HUMANIZADOR».
   SOCIAL_BOT_TRIAL_PRODUCT: vacioComoAusente(z.string().max(200)),
   SOCIAL_BOT_MAX_DIARIO: z.coerce.number().int().positive().default(500),

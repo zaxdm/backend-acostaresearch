@@ -17,7 +17,7 @@ test('no acepta solicitudes sin secreto, con secreto incorrecto ni en otro forma
   assert.equal(autorizado('correcto', 'correcto'), false);
 });
 
-function preparar({ generar, enabled = true } = {}) {
+function preparar({ generar, enabled = true, envExtra = {} } = {}) {
   let c; const eventos = new Map(); const pruebas = new Map(); const enlaces = [];
   const db = {
     socialConversacion: {
@@ -42,11 +42,11 @@ function preparar({ generar, enabled = true } = {}) {
     trialLink: { async create({ data }) { const e = { ...data, createdAt: new Date() }; enlaces.push(e); return e; } },
     async $transaction(fn) { return fn(db); },
   };
-  const env = { SOCIAL_BOT_ENABLED: enabled, SOCIAL_BOT_TRIAL_PRODUCT: 'HUMANIZADOR', SOCIAL_BOT_API_KEY: 'test', SOCIAL_BOT_MAX_DIARIO: 5, APP_URL: 'https://example.com' };
-  let llamadas = 0;
+  const env = { SOCIAL_BOT_ENABLED: enabled, SOCIAL_BOT_TRIAL_PRODUCT: 'HUMANIZADOR', SOCIAL_BOT_API_KEY: 'test', SOCIAL_BOT_MAX_DIARIO: 5, APP_URL: 'https://example.com', ...envExtra };
+  let llamadas = 0; let pedido;
   const mocks = {
     '../../config/env': env, '../../lib/prisma': db,
-    '../../lib/gemini': { generarConRespaldo: async () => { llamadas++; return generar ? generar() : { texto: 'Hola, ¿en qué puedo ayudarte?' }; } },
+    '../../lib/gemini': { generarConRespaldo: async (o) => { llamadas++; pedido = o; return generar ? generar() : { texto: 'Hola, ¿en qué puedo ayudarte?' }; } },
     '../licensing/license.service': { contratoDelProducto: async () => ({ planId: 'p1' }) },
     '../asistente/asistente.service': { preciosVigentes: async () => ({ planes: [] }) },
   };
@@ -54,7 +54,7 @@ function preparar({ generar, enabled = true } = {}) {
   const localRequire = require('node:module').createRequire(filename);
   const module = { exports: {} };
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), { module, exports: module.exports, require: (id) => mocks[id] ?? localRequire(id), Date });
-  return { service: module.exports, pruebas, enlaces, llamadas: () => llamadas, c: () => c };
+  return { service: module.exports, pruebas, enlaces, llamadas: () => llamadas, pedido: () => pedido, c: () => c };
 }
 const base = { canal: 'instagram', cuenta: 'acosta', contacto: '123', evento: 'e1', texto: 'Hola', tipo: 'privado', accion: 'responder' };
 
@@ -188,4 +188,42 @@ test('un «sí» justo después de ofrecer la prueba la activa; sin oferta previ
   for (const t of ['Sí', 'si dale', 'Ok', 'Claro que sí!', 'Me animo']) assert.equal(aceptaInvitacion(oferta, t), true, t);
   for (const t of ['No gracias', 'sí, pero ¿cuánto dura?', 'luego lo veo', 'sí, aunque primero quiero saber si sirve para mi universidad']) assert.equal(aceptaInvitacion(oferta, t), false, t);
   assert.equal(aceptaInvitacion([{ rol: 'asistente', texto: '¿Te ayudo con el proceso de compra?' }], 'Sí'), false);
+});
+
+test('con clave de Claude responde Claude y Gemini queda de respaldo; sin ella, solo Gemini', async () => {
+  const conClaude = preparar({ envExtra: { SOCIAL_BOT_MODEL: 'gemini-x', SOCIAL_BOT_ANTHROPIC_KEY: 'sk-ant-bot', SOCIAL_BOT_ANTHROPIC_MODEL: 'claude-opus-5-5' } });
+  await conClaude.service.atender(base);
+  assert.deepEqual([...conClaude.pedido().modelos], ['anthropic:claude-opus-5-5', 'gemini-x']);
+  assert.equal(conClaude.pedido().claveAnthropic, 'sk-ant-bot');
+  assert.equal(conClaude.pedido().clave, 'test');
+
+  const soloClaude = preparar({ envExtra: { SOCIAL_BOT_API_KEY: undefined, SOCIAL_BOT_ANTHROPIC_KEY: 'sk-ant-bot', SOCIAL_BOT_ANTHROPIC_MODEL: 'claude-opus-5-5' } });
+  const r = await soloClaude.service.atender(base);
+  assert.equal(r.success, true, 'sin Gemini, Claude basta para que la IA esté configurada');
+  assert.deepEqual([...soloClaude.pedido().modelos], ['anthropic:claude-opus-5-5']);
+
+  const soloGemini = preparar({ envExtra: { SOCIAL_BOT_MODEL: 'gemini-x' } });
+  await soloGemini.service.atender(base);
+  assert.deepEqual([...soloGemini.pedido().modelos], ['gemini-x']);
+});
+test('el bot distingue la similitud del porcentaje de IA', () => {
+  assert.match(sistema({ planes: [], appUrl: 'https://example.com' }), /nunca digas «similitud de IA»/);
+});
+
+test('sin producto de prueba, quien pide «probar gratis» recibe respuesta y no un error (11-dic-2026)', async () => {
+  const p = preparar({ envExtra: { SOCIAL_BOT_TRIAL_PRODUCT: undefined }, generar: () => ({ texto: 'El equipo te escribe por aquí 🙌 [[PERSONA]]' }) });
+  const r = await p.service.atender({ ...base, accion: 'prueba', texto: 'Quiero probar gratis' });
+  assert.equal(p.llamadas(), 1); assert.equal(p.enlaces.length, 0);
+  assert.equal(r.humano, true); assert.equal(r.pruebaUrl, '');
+});
+test('sin pruebas activas el bot no las menciona, no pide correo y pasa al equipo', () => {
+  const texto = sistema({ planes: [], appUrl: 'https://e.com' });
+  assert.match(texto, /nunca las menciones ni las ofrezcas/);
+  assert.match(texto, /ni le pidas su correo[^\n]*\[\[PERSONA\]\]/);
+  assert.doesNotMatch(texto, /dile que no tenemos y ofrece el video/);
+});
+test('el precio del Live solo se da a quien viene del Live', () => {
+  const texto = sistema({ planes: [], appUrl: 'https://e.com' });
+  assert.match(texto, /Precio del Live: solo si dice que viene del Live[^\n]*S\/ 100[^\n]*S\/ 150/);
+  assert.match(texto, /A quien no menciona el Live nunca le digas esos precios/);
 });

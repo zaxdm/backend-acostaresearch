@@ -110,3 +110,11 @@ test('un 429 de Anthropic llega con su status y la espera que pide', async () =>
     (error) => error.name === 'GeminiError' && error.status === 429 && error.esperarMs === 12_000,
   );
 });
+
+test('claveAnthropic manda sobre la clave del humanizador (el bot de redes tiene la suya)', async () => {
+  olvidarReposos();
+  const { pedidos, fetchImpl } = espia([[200, RESPUESTA]]);
+  await generarConRespaldo({ modelos: ['anthropic:claude-opus-5-5'], ...unaPregunta, claveAnthropic: 'sk-ant-bot', fetchImpl });
+  assert.equal(pedidos[0].headers.get('x-api-key'), 'sk-ant-bot');
+  assert.equal(pedidos[0].cuerpo.model, 'claude-opus-5-5');
+});

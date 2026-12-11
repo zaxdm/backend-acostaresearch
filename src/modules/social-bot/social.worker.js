@@ -120,6 +120,20 @@ function crearWorker({ db, engine, transport, config, ahora = () => new Date(), 
     });
   }
 
+  async function conocido(c, e) {
+    if (await db.socialContactoGuardado.findUnique({ where: { cuenta_contacto: { cuenta: e.cuenta, contacto: e.contacto } } })) return true;
+    return Boolean(await db.socialTrabajo.findFirst({ where: { conversacionId: c.id, autor: 'ADMIN', estado: 'ENVIADO' }, select: { id: true } }));
+  }
+  // Altas y bajas de la agenda del WhatsApp Business.
+  async function contactos(lista) {
+    for (const x of lista) {
+      const where = { cuenta_contacto: { cuenta: x.cuenta, contacto: x.contacto } };
+      if (x.quitar) await db.socialContactoGuardado.deleteMany({ where: { cuenta: x.cuenta, contacto: x.contacto } });
+      else await db.socialContactoGuardado.upsert({ where, update: { nombre: x.nombre }, create: { cuenta: x.cuenta, contacto: x.contacto, nombre: x.nombre } });
+    }
+    return lista.length;
+  }
+
   async function procesar(t, lock) {
     let enviando = false;
     const guardar = (data, comprobarRevision = false, turno = null) => db.$transaction(async (tx) => {
@@ -162,6 +176,12 @@ function crearWorker({ db, engine, transport, config, ahora = () => new Date(), 
         if (!e.texto) {
           await db.socialConversacion.update({ where: { id: c.id }, data: { humano: true, humanoHasta: null } });
           return await finalizar(t, 'HUMANO', 'Adjunto: necesita atención del equipo.');
+        }
+        // WhatsApp: a quien está en la agenda del 923 o ya habló con alguien del equipo, el bot no le
+        // responde; la conversación queda con el equipo y no vuelve sola al bot (11-dic-2026).
+        if (t.autor === 'CLIENTE' && e.canal === 'whatsapp' && e.tipo === 'privado' && await conocido(c, e)) {
+          await db.socialConversacion.update({ where: { id: c.id }, data: { humano: true, humanoHasta: null } });
+          return await finalizar(t, 'HUMANO', 'Contacto guardado o ya atendido por el equipo: el bot no responde.');
         }
         const publicacion = comentarioDelCliente && transport.publicacion ? await transport.publicacion(e, config(e.canal)) : '';
         const r = await engine.atender({ ...e, ...(publicacion ? { publicacion } : {}), accion: e.tipo === 'privado' && solicitaPrueba(e.texto) ? 'prueba' : 'responder' });
@@ -252,6 +272,6 @@ function crearWorker({ db, engine, transport, config, ahora = () => new Date(), 
       }
     } finally { ocupado = false; }
   }
-  return { recibir, pasar, recuperar, procesar, reclamar, devolverAlBot };
+  return { recibir, pasar, recuperar, procesar, reclamar, devolverAlBot, contactos };
 }
 module.exports = { crearWorker, ventana, TERMINADOS, limitarTexto };

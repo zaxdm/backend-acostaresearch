@@ -235,3 +235,19 @@ test('si Meta rechaza la lectura de Messenger se avisa con un error, sin token: 
   const fetchImpl = async () => ({ ok: false, status: 401, json: async () => ({ error: { message: 'Token caído', code: 190 } }) });
   await assert.rejects(mensajesRecientes({ token: 't', facebookPageId: '111', fetchImpl }), (e) => e.code === 190 && e.status === 401);
 });
+
+test('lee la agenda del WhatsApp Business (smb_app_state_sync) solo del número propio', () => {
+  const { extraerContactos } = require('../src/modules/social-bot/social.meta');
+  const cuerpo = (id) => ({ object: 'whatsapp_business_account', entry: [{ id: 'waba', changes: [{ field: 'smb_app_state_sync', value: {
+    messaging_product: 'whatsapp', metadata: { phone_number_id: id },
+    state_sync: [
+      { type: 'contact', contact: { full_name: 'Pablo Morales', first_name: 'Pablo', phone_number: '16505551234', user_id: 'US.1' }, action: 'add', metadata: { timestamp: '1739321024' } },
+      { type: 'contact', contact: { phone_number: '51911222333', user_id: 'PE.2' }, action: 'remove', metadata: { timestamp: '1739321025' } },
+      { type: 'contact', contact: { full_name: 'Sin número', user_id: 'PE.3' }, action: 'add', metadata: { timestamp: '1739321026' } },
+    ] } }] }] });
+  assert.deepEqual(extraerContactos(cuerpo('923'), { whatsappPhoneNumberId: '923' }), [
+    { cuenta: '923', contacto: '16505551234', nombre: 'Pablo Morales', quitar: false },
+    { cuenta: '923', contacto: '51911222333', nombre: '', quitar: true },
+  ]);
+  assert.deepEqual(extraerContactos(cuerpo('otro'), { whatsappPhoneNumberId: '923' }), []);
+});

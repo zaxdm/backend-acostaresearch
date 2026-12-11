@@ -15,6 +15,8 @@ const worker = crearWorker({ db, engine, transport, config, notificar: push.enco
 async function recibir(cuerpo) {
   const eventos = transport.extraerEventos(cuerpo, ids());
   await worker.recibir(eventos);
+  const guardados = await worker.contactos(transport.extraerContactos(cuerpo, ids()));
+  if (guardados) logger.info({ codigo: 'SOCIAL_AGENDA', contactos: guardados }, 'Agenda del WhatsApp Business actualizada');
   return eventos.length;
 }
 // Mientras Meta no conceda acceso avanzado, los comentarios de Facebook se leen por la API.

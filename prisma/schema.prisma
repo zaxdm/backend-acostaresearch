@@ -102,6 +102,16 @@ model SocialEvento {
   createdAt DateTime @default(now())
 }
 
+/// Contactos guardados en la agenda del WhatsApp Business del 923 (coexistencia, webhook
+/// smb_app_state_sync). El bot no les responde: los atiende el equipo (11-dic-2026).
+model SocialContactoGuardado {
+  cuenta String @db.VarChar(100)
+  contacto String @db.VarChar(100)
+  nombre String @default("") @db.VarChar(120)
+  updatedAt DateTime @updatedAt @db.DateTime(3)
+  @@id([cuenta, contacto])
+}
+
 model SocialPrueba {
   contacto String @id @db.Char(64)
   url String @db.VarChar(500)

@@ -330,3 +330,38 @@ test('Messenger por sondeo: el eco del propio envío del bot no lo pausa; el de 
   await p.worker.recibir([{ ...e, evento: 'm_persona', texto: 'Te atiendo yo', eco: true }]);
   assert.equal(c().humano, true);
 });
+
+// Agenda del 923 (11-dic-2026): a los contactos guardados y a quien ya habló con el equipo, el bot no les responde.
+function conAgenda(p, guardados = []) {
+  const agenda = new Map(guardados.map((x) => [`${x.cuenta}|${x.contacto}`, x]));
+  p.db.socialContactoGuardado = {
+    async findUnique({ where: { cuenta_contacto: k } }) { return agenda.get(`${k.cuenta}|${k.contacto}`) || null; },
+    async upsert({ create, update, where: { cuenta_contacto: k } }) { const id = `${k.cuenta}|${k.contacto}`; agenda.set(id, { ...(agenda.get(id) || create), ...update }); },
+    async deleteMany({ where }) { agenda.delete(`${where.cuenta}|${where.contacto}`); },
+  };
+  for (const r of [p.evento, p.trabajo.evento]) Object.assign(r, { canal: 'whatsapp', cuenta: 'wa1', contacto: '51900000001' });
+  return agenda;
+}
+test('WhatsApp: a un contacto guardado el bot no le responde y queda con el equipo', async () => {
+  const p = preparar(); conAgenda(p, [{ cuenta: 'wa1', contacto: '51900000001', nombre: 'Primo' }]);
+  await p.worker.procesar(copy(p.trabajo), p.lock());
+  assert.equal(p.pensamientos(), 0); assert.equal(p.envios(), 0);
+  assert.equal(p.trabajo.estado, 'HUMANO'); assert.equal(p.conversaciones[0].humano, true); assert.equal(p.conversaciones[0].humanoHasta, null);
+});
+test('WhatsApp: si el equipo ya le escribió, el bot no vuelve a responderle', async () => {
+  const p = preparar(); conAgenda(p);
+  p.trabajos.push({ id: 't0', clave: 'eco0', conversacionId: 'c1', autor: 'ADMIN', estado: 'ENVIADO', texto: 'Hola, te escribe Benicio' });
+  await p.worker.procesar(copy(p.trabajo), p.lock());
+  assert.equal(p.pensamientos(), 0); assert.equal(p.trabajo.estado, 'HUMANO');
+});
+test('WhatsApp: a un número nuevo el bot sí le responde', async () => {
+  const p = preparar(); conAgenda(p);
+  await p.worker.procesar(copy(p.trabajo), p.lock());
+  assert.equal(p.pensamientos(), 1); assert.equal(p.envios(), 1); assert.equal(p.trabajo.estado, 'ENVIADO');
+});
+test('la agenda guarda altas y borra bajas', async () => {
+  const p = preparar(); const agenda = conAgenda(p);
+  await p.worker.contactos([{ cuenta: 'wa1', contacto: '51911', nombre: 'Ana' }, { cuenta: 'wa1', contacto: '51922', nombre: 'Luis' }]);
+  await p.worker.contactos([{ cuenta: 'wa1', contacto: '51922', nombre: '', quitar: true }]);
+  assert.deepEqual([...agenda.keys()], ['wa1|51911']);
+});

@@ -39,6 +39,24 @@ function textoWhatsapp(mensaje) {
     mensaje.interactive?.button_reply?.title || mensaje.interactive?.list_reply?.title).trim();
 }
 
+// Agenda del WhatsApp Business (coexistencia): cada contacto que se añade, edita o quita
+// llega por el webhook smb_app_state_sync. Sin número (usuario con nombre de usuario) no sirve.
+// https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/smb_app_state_sync
+function extraerContactos(body, { whatsappPhoneNumberId } = {}) {
+  const contactos = [];
+  if (body?.object !== 'whatsapp_business_account' || !whatsappPhoneNumberId) return contactos;
+  for (const entry of lista(body.entry)) for (const change of lista(entry?.changes)) {
+    const value = change?.value;
+    if (change?.field !== 'smb_app_state_sync' || cadena(value?.metadata?.phone_number_id) !== cadena(whatsappPhoneNumberId)) continue;
+    for (const s of lista(value.state_sync)) {
+      const contacto = cadena(s?.contact?.phone_number).replace(/\D/g, '');
+      if (s?.type !== 'contact' || !/^\d{5,20}$/.test(contacto) || !['add', 'remove'].includes(s.action)) continue;
+      contactos.push({ cuenta: cadena(whatsappPhoneNumberId), contacto, nombre: cadena(s.contact.full_name || s.contact.first_name).slice(0, 120), quitar: s.action === 'remove' });
+    }
+  }
+  return contactos;
+}
+
 function extraerEventos(body, { facebookPageId, instagramAccountId, whatsappPhoneNumberId } = {}) {
   const eventos = [];
   if (body?.object === 'whatsapp_business_account') {
@@ -311,4 +329,4 @@ async function mensajesRecientes({ token, version = 'v25.0', facebookPageId, des
   return eventos;
 }
 
-module.exports = { firmaValida, extraerEventos, enviar, publicacion, comentariosRecientes, mensajesRecientes, MetaError, MAX_TEXT, ventanaAbierta };
+module.exports = { firmaValida, extraerEventos, extraerContactos, enviar, publicacion, comentariosRecientes, mensajesRecientes, MetaError, MAX_TEXT, ventanaAbierta };

@@ -252,3 +252,8 @@ test('la IA puede callar con [[NADA]] y pasar en silencio al equipo con [[PERSON
   assert.equal(r2.texto, ''); assert.equal(r2.humano, true);
   assert.match(sistema({ planes: [], appUrl: 'https://e.com' }), /No respondas por responder[^\n]*\[\[NADA\]\]/);
 });
+test('respuestas cortas: tope de 30 palabras y una sola idea (11-dic-2026)', () => {
+  const texto = sistema({ planes: [], appUrl: 'https://e.com' });
+  assert.match(texto, /Máximo 30 palabras/);
+  assert.match(texto, /sin alternativas que no pidió/);
+});

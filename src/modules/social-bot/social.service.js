@@ -9,7 +9,7 @@ const asistente = require('../asistente/asistente.service');
 const { crearTopeDiario } = require('../asistente/asistente.tope');
 const { sistema } = require('./social.prompt');
 const { solicitaPrueba } = require('./social.schema');
-const { limpiarTexto, limpiarAviso } = require('./social.text');
+const { limpiarTexto, limpiarAviso, noNecesitaRespuesta } = require('./social.text');
 const hash = (...partes) => createHash('sha256').update(JSON.stringify(partes)).digest('hex');
 const identidad = (d) => hash(d.canal, d.cuenta, d.contacto);
 const tope = crearTopeDiario(env.SOCIAL_BOT_MAX_DIARIO);
@@ -113,7 +113,7 @@ async function atender(d) {
       });
       const [privado, publico = ''] = generado.texto.split('[[PUBLICO]]');
       const limpio = limpiarTexto(privado, env.APP_URL);
-      const humano = limpio.humano || !limpio.texto || generado.texto.includes('[[PERSONA]]');
+      const humano = !limpio.nada && (limpio.humano || !limpio.texto || generado.texto.includes('[[PERSONA]]'));
       respuesta = resultado(limpio.texto.slice(0, 4000), { humano, estado: 'comentario', publico: humano ? '' : limpiarAviso(publico) });
     // Sin producto de prueba configurado, quien la pide recibe respuesta normal y pasa al equipo (11-dic-2026).
     } else if (productosDePrueba() && (d.accion === 'prueba' || aceptaInvitacion(actual.historial, d.texto))) {
@@ -122,6 +122,9 @@ async function atender(d) {
       if (!prueba) throw new ConflictError('No hay un producto de prueba configurado.');
       contrato = await contratoDelProducto(prueba.codigo);
       if (!contrato.planId) throw new ConflictError('El producto de prueba no está activo.');
+    } else if (noNecesitaRespuesta(d.texto, [...actual.historial].reverse().find((x) => x.rol === 'asistente')?.texto)) {
+      // «Gracias», «ok», un emoji: no se contesta ni se gasta IA (11-dic-2026).
+      respuesta = resultado('', { estado: 'silencio' });
     } else {
       if (!iaConfigurada()) throw new ConflictError('Falta configurar la IA del bot.');
       if (!tope.intentar()) throw new ConflictError('Se alcanzó el límite diario del bot.');
@@ -134,7 +137,9 @@ async function atender(d) {
       // El modelo nunca puede entregar por su cuenta un enlace de prueba.
       const limpio = limpiarTexto(generado.texto, env.APP_URL);
       respuesta = resultado(limpio.texto.slice(0, 4000), { humano: limpio.humano, estado: 'respondido' });
-      if (!respuesta.texto) respuesta = resultado('Te paso con una persona del equipo.', { humano: true, estado: 'persona' });
+      // [[NADA]]: no necesita respuesta. Solo [[PERSONA]]: alguien que ya nos conoce; pasa al equipo sin que el bot hable.
+      if (limpio.nada) respuesta = resultado('', { estado: 'silencio' });
+      else if (!respuesta.texto) respuesta = resultado(limpio.humano ? '' : 'Te paso con una persona del equipo.', { humano: true, estado: 'persona' });
     }
     return await prisma.$transaction(async (tx) => {
       // Fencing: una respuesta tardía no puede sobreescribir una intervención humana u otra solicitud.
@@ -162,7 +167,7 @@ async function atender(d) {
           respuesta = resultado(`Aquí tienes tu prueba gratuita${de}: 20 minutos y hasta 5 consultas. El tiempo empieza ahora 👇\n${url}`, { pruebaUrl: url, estado: 'prueba_creada' });
         }
       }
-      const historial = [...actual.historial, { rol: 'usuario', texto: d.texto }, { rol: 'asistente', texto: respuesta.texto }].slice(-20);
+      const historial = [...actual.historial, { rol: 'usuario', texto: d.texto }, ...(respuesta.texto ? [{ rol: 'asistente', texto: respuesta.texto }] : [])].slice(-20);
       // Si el bot la deriva (pago, queja), queda con el equipo sin plazo: no vuelve sola al bot.
       await tx.socialConversacion.update({ where: { id: c.id }, data: { historial, humano: respuesta.humano, ...(respuesta.humano ? { humanoHasta: null } : {}), lease: null, busyUntil: null } });
       await tx.socialEvento.create({ data: { clave: claveEvento, respuesta } });

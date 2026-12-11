@@ -227,3 +227,28 @@ test('el precio del Live solo se da a quien viene del Live', () => {
   assert.match(texto, /Precio del Live: solo si dice que viene del Live[^\n]*S\/ 100[^\n]*S\/ 150/);
   assert.match(texto, /A quien no menciona el Live nunca le digas esos precios/);
 });
+
+test('no responde por responder: gracias, risas y emojis no gastan IA ni reciben mensaje (11-dic-2026)', async () => {
+  for (const texto of ['Gracias!', 'muchas gracias 🙏', 'jajaja', '👍']) {
+    const p = preparar(); const r = await p.service.atender({ ...base, texto });
+    assert.equal(r.texto, '', texto); assert.equal(r.humano, false, texto); assert.equal(p.llamadas(), 0, texto);
+    assert.equal(p.c().historial.some((x) => x.rol === 'asistente'), false, texto);
+  }
+});
+test('«ok» a una pregunta del bot sí se contesta; «gracias, y cuánto cuesta?» también', () => {
+  const { noNecesitaRespuesta } = require('../src/modules/social-bot/social.text');
+  assert.equal(noNecesitaRespuesta('ok', 'Aquí tienes el video.'), true);
+  assert.equal(noNecesitaRespuesta('ok', '¿Te ayudo con el proceso de compra? 🙌'), false);
+  assert.equal(noNecesitaRespuesta('si', ''), false);
+  assert.equal(noNecesitaRespuesta('gracias, y cuánto cuesta?', ''), false);
+  assert.equal(noNecesitaRespuesta('benicio buen dia enviame el codigo', ''), false);
+});
+test('la IA puede callar con [[NADA]] y pasar en silencio al equipo con [[PERSONA]] solo', async () => {
+  const a = preparar({ generar: () => ({ texto: '[[NADA]]' }) });
+  const r1 = await a.service.atender({ ...base, texto: 'te mando una cadena de oración' });
+  assert.equal(r1.texto, ''); assert.equal(r1.humano, false); assert.equal(r1.estado, 'silencio');
+  const b = preparar({ generar: () => ({ texto: '[[PERSONA]]' }) });
+  const r2 = await b.service.atender({ ...base, texto: 'benicio buen dia enviame el codigo' });
+  assert.equal(r2.texto, ''); assert.equal(r2.humano, true);
+  assert.match(sistema({ planes: [], appUrl: 'https://e.com' }), /No respondas por responder[^\n]*\[\[NADA\]\]/);
+});

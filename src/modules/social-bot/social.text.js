@@ -3,7 +3,7 @@ const VIDEOS = new Set(['https://www.youtube.com/watch?v=bDs9JrQCG5U', 'https://
 function limpiarTexto(texto, appUrl) {
   let rechazado = false;
   // Messenger e Instagram no interpretan Markdown: los ** saldrían tal cual.
-  const limpio = texto.replace(/\[\[PERSONA\]\]/g, '').replace(/\*\*([^*\n]+)\*\*/g, '$1').replace(/^#{1,6}\s+/gm, '').replace(/https?:\/\/[^\s<>\])]+/gi, (enlace) => {
+  const limpio = texto.replace(/\[\[(PERSONA|NADA)\]\]/g, '').replace(/\*\*([^*\n]+)\*\*/g, '$1').replace(/^#{1,6}\s+/gm, '').replace(/https?:\/\/[^\s<>\])]+/gi, (enlace) => {
     const url = enlace.replace(/[.,;!]+$/, '');
     try {
       const destino = new URL(url);
@@ -15,7 +15,19 @@ function limpiarTexto(texto, appUrl) {
   }).trim();
   return rechazado
     ? { texto: `Puedes consultar nuestros productos y comprar en ${appUrl.replace(/\/+$/, '')}/planes. Te paso con una persona del equipo para ayudarte.`, humano: true }
-    : { texto: limpio, humano: texto.includes('[[PERSONA]]') };
+    : { texto: limpio, humano: texto.includes('[[PERSONA]]'), nada: texto.includes('[[NADA]]') && !texto.includes('[[PERSONA]]') };
+}
+// No responder por responder (11-dic-2026): gracias, risas y emojis sueltos nunca piden respuesta;
+// «ok», «ya», «listo»… tampoco, salvo que contesten una pregunta del bot («¿Te ayudo con la compra?» → «ok»).
+const CIERRE = /^(?:(?:ok |ya )?(?:muchas |mil )?gracias+(?: (?:a ti|igual|por todo|por la info(?:rmaci[oó]n)?))?|de nada|(?:ja|je|ji){2,}|bendiciones|saludos|buenas noches|hasta (?:luego|ma[nñ]ana)|chao|bye)$/i;
+const ACUSE = /^(ok+|okey|okis|oka|vale|ya|listo|perfecto|genial|excelente|entendido|entiendo|de acuerdo|bien|bueno|ah ok|ok gracias|ya gracias)$/i;
+function noNecesitaRespuesta(texto = '', ultimoDelBot = '') {
+  const t = texto.normalize('NFC').replace(/[\s.,;:!¡?¿~*_-]+/g, ' ').trim();
+  if (!t) return false;
+  if (!/[\p{L}\p{N}]/u.test(t)) return true; // solo emojis o signos
+  const palabras = t.replace(/[^\p{L}\p{N} ]/gu, '').trim();
+  if (CIERRE.test(palabras)) return true;
+  return ACUSE.test(palabras) && !/\?\s*\S{0,4}\s*$/u.test(ultimoDelBot.trim());
 }
 // La respuesta pública bajo el comentario: corta, sin enlaces ni precios (eso va por privado).
 function limpiarAviso(texto = '') {
@@ -41,4 +53,4 @@ function avisoFijo(e = {}) {
   for (const ch of String(e.comentarioId || e.evento || '')) i = (i * 31 + ch.charCodeAt(0)) % AVISOS.length;
   return AVISOS[i](n);
 }
-module.exports = { limpiarTexto, limpiarAviso, avisoFijo };
+module.exports = { limpiarTexto, limpiarAviso, avisoFijo, noNecesitaRespuesta };

@@ -26,3 +26,10 @@ test('el bot recibe el catálogo con soles, dólares y meses ya escritos, sin c�
 test('sin catálogo (base caída) las instrucciones siguen armándose', () => {
   assert.match(sistema({ appUrl: 'https://acosta.example', planes: undefined }), /Catálogo vigente[^\n]*\[\]$/);
 });
+
+test('el bot conoce todos los productos y ofrece Informes para informes, no el Método de Tesis (11-dic-2026)', () => {
+  const { sistema } = require('../src/modules/social-bot/social.prompt');
+  const texto = sistema({ planes: [], appUrl: 'https://x' });
+  for (const p of ['Informes:', 'TSP', 'Artículos de revisión', 'Edición y Traducción', 'Huella IA', 'Epicuro.ai', 'Tesis en pareja']) assert.ok(texto.includes(p), p);
+  assert.match(texto, /Informes, monografías, trabajos de curso o de prácticas = Informes\. Si además quiere humanizar o bajar la similitud de esos trabajos él mismo, también Informes, no el Método de Tesis/);
+});

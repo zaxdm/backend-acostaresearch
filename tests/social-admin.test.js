@@ -242,6 +242,17 @@ test('devolver al bot borra el turno del equipo y tomarla lo inicia', async (t) 
   assert.equal(p.c.humanoHasta, null);
 });
 
+test('«siempre»: el bot no vuelve solo y responder a mano no lo acorta a 2 horas (11-dic-2026)', async (t) => {
+  const p = await preparar(t);
+  const r = await p.request(`/conversaciones/${ID}/modo`, { method: 'PATCH', body: { humano: true, siempre: true } });
+  assert.equal(r.body.data.siempre, true);
+  assert.equal(new Date(p.c.humanoHasta).getUTCFullYear(), 2099);
+  await p.request(`/conversaciones/${ID}/responder`, { method: 'POST', body: { texto: 'Hola' } });
+  assert.equal(new Date(p.c.humanoHasta).getUTCFullYear(), 2099);
+  await p.request(`/conversaciones/${ID}/modo`, { method: 'PATCH', body: { humano: false } });
+  assert.equal(p.c.humanoHasta, null);
+});
+
 test('el equipo marca si compró y qué producto, y puede deshacerlo', async (t) => {
   const p = await preparar(t);
   const ruta = `/conversaciones/${ID}/resultado`;

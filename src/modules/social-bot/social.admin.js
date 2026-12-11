@@ -31,7 +31,10 @@ function comentarioVigente(evento, ahora) {
 const resumen = { id: true, clave: true, canal: true, cuenta: true, contacto: true, nombre: true, humano: true, noLeidos: true, ultimoMensajeAt: true, ultimoDelClienteAt: true, humanoHasta: true, resultado: true, resultadoProducto: true };
 // Si nadie del equipo vuelve a escribir en este tiempo, la conversación regresa al bot.
 const TURNO_EQUIPO_MS = 2 * 3600000;
-const turnoEquipo = () => new Date(Date.now() + TURNO_EQUIPO_MS);
+// «Siempre» (el equipo se queda con el chat hasta devolverlo) se guarda como una fecha muy lejana,
+// para no confundirlo con el null de cuando el bot pasa el chat al equipo.
+const SIEMPRE = new Date('2099-12-31T00:00:00Z');
+const turnoEquipo = (antes) => (antes && new Date(antes) >= SIEMPRE ? SIEMPRE : new Date(Date.now() + TURNO_EQUIPO_MS));
 const PRODUCTOS = ['Humanizador Académico', 'Método de Tesis', 'Artículo científico', 'Revisión sistemática', 'TSP', 'Informe', 'Asesoría', 'Otro'];
 function canal(canal, variables) { return { canal, configurado: variables.every((v) => Boolean(env[v])), faltan: variables.filter((v) => !env[v]) }; }
 async function buscar(id, tx = db) {
@@ -122,10 +125,10 @@ router.get('/conversaciones/:id/adjunto/:trabajo', validate({ params: params.ext
   if (archivo.largo) res.setHeader('Content-Length', String(archivo.largo));
   await pipeline(Readable.fromWeb(archivo.respuesta.body), res);
 }));
-router.patch('/conversaciones/:id/modo', validate({ params, body: z.object({ humano: z.boolean() }).strict() }), asyncHandler(async (req, res) => {
+router.patch('/conversaciones/:id/modo', validate({ params, body: z.object({ humano: z.boolean(), siempre: z.boolean().optional() }).strict() }), asyncHandler(async (req, res) => {
   await buscar(req.params.id);
-  await db.socialConversacion.update({ where: { id: req.params.id }, data: { humano: req.body.humano, humanoHasta: req.body.humano ? turnoEquipo() : null, revision: { increment: 1 }, lease: null, busyUntil: null } });
-  return ok(res, { humano: req.body.humano });
+  await db.socialConversacion.update({ where: { id: req.params.id }, data: { humano: req.body.humano, humanoHasta: !req.body.humano ? null : req.body.siempre ? SIEMPRE : new Date(Date.now() + TURNO_EQUIPO_MS), revision: { increment: 1 }, lease: null, busyUntil: null } });
+  return ok(res, { humano: req.body.humano, siempre: Boolean(req.body.humano && req.body.siempre) });
 }));
 router.patch('/conversaciones/:id/resultado', validate({ params, body: z.object({
   resultado: z.enum(['COMPRO', 'NO_COMPRO']).nullable(),
@@ -153,7 +156,7 @@ async function registrarEnviado(c, { texto, metaId, extra = {} }) {
     await tx.socialConversacion.updateMany({ where: { id: c.id, humano: false }, data: { humano: true, revision: { increment: 1 } } });
     const actual = await tx.socialConversacion.findUnique({ where: { id: c.id } });
     const historial = [...(Array.isArray(actual.historial) ? actual.historial : []), { rol: 'asistente', texto }].slice(-20);
-    const actualizado = await tx.socialConversacion.update({ where: { id: c.id }, data: { humano: true, humanoHasta: turnoEquipo(), noLeidos: 0, lease: null, busyUntil: null, ultimoMensajeAt: new Date(), historial } });
+    const actualizado = await tx.socialConversacion.update({ where: { id: c.id }, data: { humano: true, humanoHasta: turnoEquipo(actual.humanoHasta), noLeidos: 0, lease: null, busyUntil: null, ultimoMensajeAt: new Date(), historial } });
     const evento = randomUUID();
     await tx.socialTrabajo.create({ data: {
       clave: hash('admin', evento), conversacionId: c.id, autor: 'ADMIN', texto, revision: actualizado.revision, estado: 'ENVIADO', metaId,
@@ -282,7 +285,7 @@ router.post('/conversaciones/:id/responder', validate({ params, body: cuerpoResp
       destino = { ...destino, ...await citaDe(tx, c.id, req.body.citar) };
     }
     await tx.socialConversacion.updateMany({ where: { id: c.id, humano: false }, data: { humano: true, revision: { increment: 1 } } });
-    const actualizado = await tx.socialConversacion.update({ where: { id: c.id }, data: { humano: true, humanoHasta: turnoEquipo(), noLeidos: 0, lease: null, busyUntil: null, ultimoMensajeAt: new Date() } });
+    const actualizado = await tx.socialConversacion.update({ where: { id: c.id }, data: { humano: true, humanoHasta: turnoEquipo(c.humanoHasta), noLeidos: 0, lease: null, busyUntil: null, ultimoMensajeAt: new Date() } });
     const evento = randomUUID();
     await tx.socialTrabajo.create({ data: {
       clave: hash('admin', evento), conversacionId: c.id, autor: 'ADMIN', texto: req.body.texto, revision: actualizado.revision,

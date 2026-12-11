@@ -62,7 +62,7 @@ function crearWorker({ db, engine, transport, config, ahora = () => new Date(), 
             ...(!e.eco ? { noLeidos: { increment: 1 } } : {}),
             ...(!e.eco && e.tipo === 'privado' && (!c.ultimoDelClienteAt || mensajeAt > c.ultimoDelClienteAt) ? { ultimoDelClienteAt: mensajeAt } : {}),
             // Un eco humano es alguien del equipo escribiendo desde la app de Meta: su turno dura 2 horas.
-            ...(e.eco ? { humano: true, humanoHasta: new Date(ahora().getTime() + TURNO_EQUIPO_MS), revision: { increment: 1 }, lease: null, busyUntil: null,
+            ...(e.eco ? { humano: true, humanoHasta: c.humanoHasta && new Date(c.humanoHasta).getUTCFullYear() >= 2099 ? c.humanoHasta : new Date(ahora().getTime() + TURNO_EQUIPO_MS), revision: { increment: 1 }, lease: null, busyUntil: null,
               historial: [...c.historial, { rol: 'asistente', texto: e.texto || (e.adjunto ? `(El equipo envió: ${e.adjunto})` : '(Adjunto enviado por el equipo)') }].slice(-20),
             } : {}),
           } });

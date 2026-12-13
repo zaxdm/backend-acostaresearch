@@ -26,6 +26,7 @@ const estado = {
   codigos: [],
   anulados: [],
   siguiente: 1,
+  activado: false,
 };
 
 const uuid = () => `00000000-0000-4000-8000-${String(estado.siguiente++).padStart(12, '0')}`;
@@ -116,7 +117,7 @@ sustituir('../src/lib/mailer', {
 sustituir('../src/modules/licensing/license.service', {
   generateCodes: async (opciones) => {
     estado.codigos.push(opciones);
-    return { codes: [estado.codigos.length === 1 ? 'ACR-AAAA-BBBB-CCCC' : 'ACR-DDDD-EEEE-FFFF'] };
+    return { codes: [estado.codigos.length === 1 ? 'ACR-AAAA-BBBB-CCCC' : 'ACR-DDDD-EEEE-FFFF'], envios: [{ activado: estado.activado }] };
   },
 });
 
@@ -130,10 +131,23 @@ function empezar() {
   estado.codigos.length = 0;
   estado.anulados = [];
   estado.correoRompe = false;
+  estado.activado = false;
 }
 
 const inscribir = (slug, email, nombre = '') =>
   sorteoService.inscribir(slug, inscripcionSchema.parse({ email, nombre }));
+
+test('si el premio se activó, el aviso del ganador no pide canjear un código usado', async () => {
+  empezar();
+  estado.activado = true;
+  const sorteo = await sorteoService.crear({ nombre: 'Premio activo' }, 'admin-1');
+  await inscribir(sorteo.slug, 'ana@gmail.com', '<Ana>');
+  await sorteoService.sortear(sorteo.id, 'admin-1');
+  assert.equal(estado.correos.length, 1);
+  assert.match(estado.correos[0].text, /ya está activo en tu cuenta/);
+  assert.doesNotMatch(estado.correos[0].text, /ACR-|Canjear|Crea tu cuenta/);
+  assert.doesNotMatch(estado.correos[0].html, /<Ana>/);
+});
 
 test('un correo se apunta una sola vez, sin importar mayúsculas', async () => {
   empezar();

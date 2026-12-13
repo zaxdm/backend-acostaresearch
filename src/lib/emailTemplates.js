@@ -1772,11 +1772,29 @@ function reclamoRespondido({ reclamo, proveedor, fechaTexto, respuestaTexto }) {
  * El código solo existe en claro en este correo y en la pantalla del
  * administrador que giró la ruleta.
  */
-function ganadorDelSorteo({ nombre, sorteo, premio, duracionDias, codigo }) {
+function ganadorDelSorteo({ nombre, sorteo, premio, duracionDias, codigo, activado = false }) {
   const registro = `${appUrl()}/auth/registro`;
   const canje = `${appUrl()}/planes?codigo=${encodeURIComponent(codigo)}`;
   const saludo = nombre ? `Hola, ${nombreDePila(nombre)}:` : 'Hola:';
   const tiempo = duracionDias > 0 ? ` por ${duracionDias} días` : '';
+
+  if (activado) {
+    const panel = `${appUrl()}/perfil`;
+    return {
+      subject: '¡Ganaste el sorteo de Acosta Research!',
+      text: [
+        saludo,
+        `Ganaste el sorteo «${sorteo}». Tu premio: ${premio}${tiempo}.`,
+        `Tu premio ya está activo en tu cuenta. Entra en tu panel: ${panel}`,
+        'Recibirás también el correo con las instrucciones de tu acceso.',
+      ].join('\n\n'),
+      html: layout('¡Ganaste el sorteo!',
+        `<p>${escapar(saludo)} Ganaste el sorteo <strong>«${escapar(sorteo)}»</strong>.</p>
+         <p>Tu premio: <strong>${escapar(premio)}${escapar(tiempo)}</strong>.</p>
+         <p>Tu premio ya está activo en tu cuenta. <a href="${panel}">Entra en tu panel</a>.</p>
+         <p>Recibirás también el correo con las instrucciones de tu acceso.</p>`),
+    };
+  }
 
   return {
     subject: '¡Ganaste el sorteo de Acosta Research!',

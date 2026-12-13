@@ -33,6 +33,7 @@ sustituir('../src/lib/prisma', {
   plan: { findFirst: async ({ where }) => (where.kind === 'DOCUMENTO' ? null : PLAN) },
   activationCode: { findMany: async () => pendientes },
   license: { findMany: async () => licencias },
+  user: { findUnique: async () => null },
 });
 sustituir('../src/lib/mailer', { sendMail: async () => {} });
 sustituir('../src/lib/notify', { avisarAlAdmin: () => {} });

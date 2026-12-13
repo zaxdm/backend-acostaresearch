@@ -284,9 +284,9 @@ const sorteoService = {
     });
     if (count === 0) throw otraVuelta();
 
-    let codigo;
+    let premioGenerado;
     try {
-      codigo = await generarPremio(sorteo, ganador, adminId);
+      premioGenerado = await generarPremio(sorteo, ganador, adminId);
     } catch (error) {
       await prisma.sorteo.update({
         where: { id },
@@ -295,7 +295,8 @@ const sorteoService = {
       throw error;
     }
 
-    const correoEnviado = await avisarAlGanador(sorteo, ganador, codigo);
+    const { codigo, activado } = premioGenerado;
+    const correoEnviado = await avisarAlGanador(sorteo, ganador, codigo, activado);
 
     await prisma.sorteo.update({
       where: { id },
@@ -350,8 +351,8 @@ const sorteoService = {
       data: { status: 'VOID' },
     });
 
-    const codigo = await generarPremio(sorteo, ganador, adminId);
-    const correoEnviado = await avisarAlGanador(sorteo, ganador, codigo);
+    const { codigo, activado } = await generarPremio(sorteo, ganador, adminId);
+    const correoEnviado = await avisarAlGanador(sorteo, ganador, codigo, activado);
     await prisma.sorteo.update({
       where: { id },
       data: { codigoHint: codigo.slice(-4), correoEnviado },
@@ -380,14 +381,14 @@ async function generarPremio(sorteo, ganador, adminId) {
     revisarBuzon: false,
     avisar: false,
   });
-  return generados.codes[0];
+  return { codigo: generados.codes[0], activado: generados.envios?.[0]?.activado === true };
 }
 
 /**
  * El correo con el código entero. Su fallo no deshace nada: el panel lo dice y
  * ofrece reenviar.
  */
-async function avisarAlGanador(sorteo, ganador, codigo) {
+async function avisarAlGanador(sorteo, ganador, codigo, activado) {
   const { premio, duracionDias } = await premioDe(sorteo.productCode);
   try {
     await sendMail({
@@ -398,6 +399,7 @@ async function avisarAlGanador(sorteo, ganador, codigo) {
         premio,
         duracionDias,
         codigo,
+        activado,
       }),
     });
     return true;

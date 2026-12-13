@@ -25,16 +25,17 @@ const pedidos = [];
 sustituir('../src/modules/licensing/license.service', {
   generateCodes: async (datos) => {
     pedidos.push(datos);
-    return { codes: ['ACR-AAAA-BBBB-CCCC'], enviadoA: datos.buyerEmail };
+    return { codes: ['ACR-AAAA-BBBB-CCCC'], enviadoA: datos.buyerEmail, envios: [{ activado }] };
   },
 });
 
 const acostaiaCompras = require('../src/modules/acostaia/acostaia.compras');
+let activado = false;
 
 test('crea un código de cortesía del plan de Huella, con la nota de quién lo pidió', async () => {
   pedidos.length = 0;
   const r = await acostaiaCompras.codigoHuella({ email: 'leydi@gmail.com', nota: 'regalo', creadoPor: 'jefe@acosta.pe' });
-  assert.deepEqual(r, { codigo: 'ACR-AAAA-BBBB-CCCC', plan: 'Huella IA · 20 al día', enviadoA: 'leydi@gmail.com' });
+  assert.deepEqual(r, { codigo: 'ACR-AAAA-BBBB-CCCC', plan: 'Huella IA · 20 al día', enviadoA: 'leydi@gmail.com', activado: false });
   assert.equal(pedidos[0].productCode, 'HUELLA_20');
   assert.equal(pedidos[0].paymentMethod, 'CORTESIA');
   assert.equal(pedidos[0].revisarRepetidos, true);
@@ -56,4 +57,11 @@ test('sin plan de Huella a la venta, lo dice', async () => {
   planHuella = null;
   await assert.rejects(acostaiaCompras.codigoHuella({ creadoPor: 'jefe@acosta.pe' }), /Huella IA/);
   planHuella = { code: 'HUELLA_20', name: 'Huella IA · 20 al día' };
+});
+
+test('devuelve a Epicuro que Huella ya quedó activo en la cuenta', async () => {
+  activado = true;
+  const r = await acostaiaCompras.codigoHuella({ email: 'ana@gmail.com', creadoPor: 'jefe@acosta.pe' });
+  assert.equal(r.activado, true);
+  activado = false;
 });

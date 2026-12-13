@@ -175,7 +175,12 @@ const acostaiaCompras = {
       revisarRepetidos: true,
     });
     logger.info({ plan: plan.code, conCorreo: Boolean(email), creadoPor }, 'Código de Huella pedido desde Epicuro');
-    return { codigo: resultado.codes[0], plan: plan.name, enviadoA: resultado.enviadoA ?? null };
+    return {
+      codigo: resultado.codes[0],
+      plan: plan.name,
+      enviadoA: resultado.enviadoA ?? null,
+      activado: resultado.envios?.[0]?.activado === true,
+    };
   },
 
   /** La llave pública de Culqi (no protege nada por sí sola), o null si no está activo. */

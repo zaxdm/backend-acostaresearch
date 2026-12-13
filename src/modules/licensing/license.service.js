@@ -145,14 +145,15 @@ function urlDelConector(token) {
  * licencia ya existe—, así que se registra y se sigue. Al comprador le queda la
  * URL en pantalla y «Nueva URL» en su panel.
  */
-function avisarDeLaEntrega({ userId, planName, connectorUrl, expiresAt }) {
+function avisarDeLaEntrega({ userId, planName, connectorUrl, expiresAt, adjuntarGuia = false }) {
   prisma.user
     .findUnique({ where: { id: userId }, select: { email: true, firstName: true } })
-    .then((usuario) => {
+    .then(async (usuario) => {
       if (!usuario?.email) return null;
 
       return sendMail({
         to: usuario.email,
+        ...(adjuntarGuia && { attachments: await guiaDeInstalacion() }),
         ...plantillas.licenseReady({
           firstName: usuario.firstName,
           planName,
@@ -172,14 +173,15 @@ function avisarDeLaEntrega({ userId, planName, connectorUrl, expiresAt }) {
  * alargó la licencia y no hay URL nueva que mandarle. Sin await, como el de la
  * entrega.
  */
-function avisarDeLaRenovacion({ userId, planName, expiresAt }) {
+function avisarDeLaRenovacion({ userId, planName, expiresAt, adjuntarGuia = false }) {
   prisma.user
     .findUnique({ where: { id: userId }, select: { email: true, firstName: true } })
-    .then((usuario) => {
+    .then(async (usuario) => {
       if (!usuario?.email) return null;
 
       return sendMail({
         to: usuario.email,
+        ...(adjuntarGuia && { attachments: await guiaDeInstalacion() }),
         ...plantillas.licenseRenewed({
           firstName: usuario.firstName,
           planName,
@@ -612,6 +614,155 @@ async function buscarCanjeable(code) {
   }
 
   return registro;
+}
+
+/** Canje compartido por el comprador y la entrega al generar. */
+async function canjearRegistro({ userId, registro, adjuntarGuia = false }) {
+  // ¿Ya tiene este producto? Se mira antes que el contrato porque una tesis en
+  // pareja (10-dic-2026) se renueva con los topes de pareja aunque el código
+  // sea individual: su compañero sigue ahí. El porqué de renovar, más abajo.
+  const vigente = await prisma.license.findFirst({
+    where: {
+      userId,
+      productCode: registro.productCode,
+      status: { not: 'REVOKED' },
+      acostaiaDeId: null, parejaDeId: null,
+    },
+    orderBy: { createdAt: 'desc' },
+    select: { id: true, expiresAt: true, pareja: true },
+  });
+  const pareja = Boolean(registro.pareja || vigente?.pareja);
+
+  // Duración y topes salen del plan del producto, igual que en una compra,
+  // salvo que la venta pactara otro plazo: entonces manda el del código.
+  const delPlan = await contratoDelProducto(registro.productCode, { pareja });
+  const contrato = registro.durationDays
+    ? { ...delPlan, durationDays: registro.durationDays }
+    : delPlan;
+
+  // No todo lo que se vende por código es una licencia del conector: las
+  // membresías de «Preparar documento» también, y entregan documentos al mes
+  // en vez de una URL. Solo se mira cuando no hay plan de licencia, así que
+  // los productos de siempre siguen el camino de siempre.
+  if (!contrato.planId) {
+    const plan = await planDeMembresia(registro.productCode);
+    if (plan) {
+      const pactado = registro.durationDays
+        ? { ...plan, durationDays: registro.durationDays }
+        : plan;
+      const membresia =
+        plan.kind === 'HUELLA'
+          ? await canjearHuella({ registro, plan: pactado, userId })
+          : plan.kind === 'EPICURO'
+            ? await canjearEpicuro({ registro, plan: pactado, userId })
+            : await canjearMembresia({ registro, plan: pactado, userId });
+      await etiquetarCliente(userId, registro.pais);
+      return membresia;
+    }
+  }
+
+  const pago = pagoDelCodigo({ registro, contrato, userId });
+
+  // ¿Ya tiene este producto? Entonces el código RENUEVA: se le alarga la
+  // licencia que tiene en vez de emitirle otra, igual que en la compra por la
+  // web (`prepareForPurchase`). Antes el canje creaba siempre una nueva y el
+  // comprador se quedaba con dos licencias activas y dos conectores del
+  // mismo método, el segundo sin su tesis dentro.
+  //
+  // Una revocada no cuenta: canjear no deshace una revocación por uso
+  // compartido. En ese caso se emite una limpia, como hasta ahora.
+  // Sin el conector de AcostaIA atado a una compra: renovar es de la comprada.
+  // (`vigente` se buscó arriba.)
+  if (vigente) {
+    // Desde su caducidad si aún no llegó, y desde hoy si ya pasó. Una licencia
+    // sin caducidad se queda sin ella: canjear no puede empeorar lo que tenía.
+    const sinCaducidad = vigente.expiresAt === null;
+    const desde = vigente.expiresAt > new Date() ? vigente.expiresAt : new Date();
+    const expiresAt =
+      sinCaducidad || !(contrato.durationDays > 0) ? null : addDays(desde, contrato.durationDays);
+
+    const renovada = await licenseRepository.redeemCon({
+      codeId: registro.id,
+      userId,
+      pago,
+      entregar: async (tx) => ({
+        fila: await licenseRepository.extend(vigente.id, { expiresAt, topes: contrato.topes, pareja }, tx),
+        enlace: { licenseId: vigente.id },
+      }),
+    });
+
+    if (!renovada) throw codigoInvalido(ERROR_CODES.LICENSE_CODE_USED);
+
+    await etiquetarCliente(userId, registro.pais);
+
+    logger.info(
+      { userId, licenseId: vigente.id, producto: registro.productCode },
+      'Código canjeado: licencia renovada',
+    );
+
+    avisarDeLaRenovacion({ userId, planName: contrato.nombre, expiresAt: renovada.expiresAt, adjuntarGuia });
+
+    // Sin `connectorUrl`: su URL de siempre sigue valiendo. Y sin premio de
+    // referido, que es por traer a alguien nuevo.
+    return {
+      license: { ...renovada, productName: contrato.nombre },
+      connectorUrl: null,
+      renovada: true,
+    };
+  }
+
+  const token = generateOpaqueToken(32);
+  const licencia = await licenseRepository.redeem({
+    codeId: registro.id,
+    // El cobro que se apuntó al generar el código. Se pasa al repositorio para
+    // que el pago nazca dentro de la misma transacción que la licencia: o
+    // quedan las dos cosas o no queda ninguna. Un canje que entregara el
+    // acceso sin apuntar el dinero es exactamente el agujero que esto cierra.
+    pago,
+    datosLicencia: {
+      userId,
+      productCode: registro.productCode,
+      tokenHash: hashToken(token),
+      tokenHint: token.slice(0, 8),
+      expiresAt:
+        contrato.durationDays > 0 ? addDays(new Date(), contrato.durationDays) : null,
+      ...contrato.topes,
+      pareja,
+    },
+  });
+
+  // Sin licencia: otra petición canjeó el mismo código un instante antes.
+  if (!licencia) throw codigoInvalido(ERROR_CODES.LICENSE_CODE_USED);
+
+  // Quien canjea el código de un administrador de país queda como cliente suyo.
+  await etiquetarCliente(userId, registro.pais);
+
+  logger.info(
+    { userId, licenseId: licencia.id, producto: registro.productCode },
+    'Código canjeado: licencia activada',
+  );
+
+  const url = urlDelConector(token);
+
+  // El mismo correo que recibe quien compra por la web. Un canje es una
+  // entrega igual que un cobro, y la URL solo existe en este instante: si no
+  // sale ahora, el único sitio donde queda es la pantalla que el comprador
+  // tiene delante.
+  avisarDeLaEntrega({
+    userId,
+    planName: contrato.nombre,
+    connectorUrl: url,
+    adjuntarGuia,
+    expiresAt: licencia.expiresAt,
+  });
+
+  // Un código VENDIDO es una compra: si llegó invitado, se reparten los días
+  // del referido. Una cortesía no (no trajo a nadie que pagara).
+  if (pago) referidosService.premiarCompra({ userId, licenseId: licencia.id });
+
+  // Con el nombre de venta: la pantalla del canje dice «Tu acceso a … está
+  // activo», y sin esto ponía el código interno del producto.
+  return { license: { ...licencia, productName: contrato.nombre }, connectorUrl: url };
 }
 
 /**
@@ -1131,12 +1282,29 @@ const licenseService = {
         });
       }
 
-      envios.push({ email: comprador, codes: suyos });
+      envios.push({ email: comprador, codes: suyos, activado: false });
     }
 
     // Todas las filas en una sola escritura: o se crea la venta entera o nada,
     // y no queda media lista con códigos y la otra media sin ellos.
     await licenseRepository.createCodes(filas);
+
+    // Solo el primero de cada comprador: los adicionales siguen siendo códigos
+    // de un uso, para entregarlos o canjearlos después sin renovar por accidente.
+    for (const envio of envios) {
+      if (!envio.email) continue;
+      try {
+        if (!(await tieneCuentaYa(envio.email))) continue;
+        const usuario = await userRepository.findByEmail(envio.email);
+        const registro = await buscarCanjeable(envio.codes[0]);
+        await canjearRegistro({ userId: usuario.id, registro, adjuntarGuia: true });
+        envio.activado = true;
+      } catch (error) {
+        // El repositorio revierte código, entrega y pago juntos si falla el canje.
+        // La venta sigue: el comprador recibe el código disponible de siempre.
+        logger.error({ err: error, buyerEmail: envio.email }, 'No se pudo activar automáticamente el código');
+      }
+    }
     logger.info(
       {
         cantidad,
@@ -1149,7 +1317,9 @@ const licenseService = {
       'Códigos de activación generados',
     );
 
-    const conCorreo = envios.filter((envio) => envio.email);
+    const conCorreo = envios
+      .map((envio) => ({ ...envio, codes: envio.activado ? envio.codes.slice(1) : envio.codes }))
+      .filter((envio) => envio.email && envio.codes.length > 0);
     if (avisar && conCorreo.length > 0) {
       // El nombre del plan sale del mismo sitio que en una compra, para que el
       // comprador lea lo mismo que vio en la web al pagar.
@@ -1253,152 +1423,7 @@ const licenseService = {
    * (ver `license.detector.js`) y se corta revocando.
    */
   async redeemCode({ userId, code }) {
-    const registro = await buscarCanjeable(code);
-
-    // ¿Ya tiene este producto? Se mira antes que el contrato porque una tesis en
-    // pareja (10-dic-2026) se renueva con los topes de pareja aunque el código
-    // sea individual: su compañero sigue ahí. El porqué de renovar, más abajo.
-    const vigente = await prisma.license.findFirst({
-      where: {
-        userId,
-        productCode: registro.productCode,
-        status: { not: 'REVOKED' },
-        acostaiaDeId: null, parejaDeId: null,
-      },
-      orderBy: { createdAt: 'desc' },
-      select: { id: true, expiresAt: true, pareja: true },
-    });
-    const pareja = Boolean(registro.pareja || vigente?.pareja);
-
-    // Duración y topes salen del plan del producto, igual que en una compra,
-    // salvo que la venta pactara otro plazo: entonces manda el del código.
-    const delPlan = await contratoDelProducto(registro.productCode, { pareja });
-    const contrato = registro.durationDays
-      ? { ...delPlan, durationDays: registro.durationDays }
-      : delPlan;
-
-    // No todo lo que se vende por código es una licencia del conector: las
-    // membresías de «Preparar documento» también, y entregan documentos al mes
-    // en vez de una URL. Solo se mira cuando no hay plan de licencia, así que
-    // los productos de siempre siguen el camino de siempre.
-    if (!contrato.planId) {
-      const plan = await planDeMembresia(registro.productCode);
-      if (plan) {
-        const pactado = registro.durationDays
-          ? { ...plan, durationDays: registro.durationDays }
-          : plan;
-        const membresia =
-          plan.kind === 'HUELLA'
-            ? await canjearHuella({ registro, plan: pactado, userId })
-            : plan.kind === 'EPICURO'
-              ? await canjearEpicuro({ registro, plan: pactado, userId })
-              : await canjearMembresia({ registro, plan: pactado, userId });
-        await etiquetarCliente(userId, registro.pais);
-        return membresia;
-      }
-    }
-
-    const pago = pagoDelCodigo({ registro, contrato, userId });
-
-    // ¿Ya tiene este producto? Entonces el código RENUEVA: se le alarga la
-    // licencia que tiene en vez de emitirle otra, igual que en la compra por la
-    // web (`prepareForPurchase`). Antes el canje creaba siempre una nueva y el
-    // comprador se quedaba con dos licencias activas y dos conectores del
-    // mismo método, el segundo sin su tesis dentro.
-    //
-    // Una revocada no cuenta: canjear no deshace una revocación por uso
-    // compartido. En ese caso se emite una limpia, como hasta ahora.
-    // Sin el conector de AcostaIA atado a una compra: renovar es de la comprada.
-    // (`vigente` se buscó arriba.)
-    if (vigente) {
-      // Desde su caducidad si aún no llegó, y desde hoy si ya pasó. Una licencia
-      // sin caducidad se queda sin ella: canjear no puede empeorar lo que tenía.
-      const sinCaducidad = vigente.expiresAt === null;
-      const desde = vigente.expiresAt > new Date() ? vigente.expiresAt : new Date();
-      const expiresAt =
-        sinCaducidad || !(contrato.durationDays > 0) ? null : addDays(desde, contrato.durationDays);
-
-      const renovada = await licenseRepository.redeemCon({
-        codeId: registro.id,
-        userId,
-        pago,
-        entregar: async (tx) => ({
-          fila: await licenseRepository.extend(vigente.id, { expiresAt, topes: contrato.topes, pareja }, tx),
-          enlace: { licenseId: vigente.id },
-        }),
-      });
-
-      if (!renovada) throw codigoInvalido(ERROR_CODES.LICENSE_CODE_USED);
-
-      await etiquetarCliente(userId, registro.pais);
-
-      logger.info(
-        { userId, licenseId: vigente.id, producto: registro.productCode },
-        'Código canjeado: licencia renovada',
-      );
-
-      avisarDeLaRenovacion({ userId, planName: contrato.nombre, expiresAt: renovada.expiresAt });
-
-      // Sin `connectorUrl`: su URL de siempre sigue valiendo. Y sin premio de
-      // referido, que es por traer a alguien nuevo.
-      return {
-        license: { ...renovada, productName: contrato.nombre },
-        connectorUrl: null,
-        renovada: true,
-      };
-    }
-
-    const token = generateOpaqueToken(32);
-    const licencia = await licenseRepository.redeem({
-      codeId: registro.id,
-      // El cobro que se apuntó al generar el código. Se pasa al repositorio para
-      // que el pago nazca dentro de la misma transacción que la licencia: o
-      // quedan las dos cosas o no queda ninguna. Un canje que entregara el
-      // acceso sin apuntar el dinero es exactamente el agujero que esto cierra.
-      pago,
-      datosLicencia: {
-        userId,
-        productCode: registro.productCode,
-        tokenHash: hashToken(token),
-        tokenHint: token.slice(0, 8),
-        expiresAt:
-          contrato.durationDays > 0 ? addDays(new Date(), contrato.durationDays) : null,
-        ...contrato.topes,
-        pareja,
-      },
-    });
-
-    // Sin licencia: otra petición canjeó el mismo código un instante antes.
-    if (!licencia) throw codigoInvalido(ERROR_CODES.LICENSE_CODE_USED);
-
-    // Quien canjea el código de un administrador de país queda como cliente suyo.
-    await etiquetarCliente(userId, registro.pais);
-
-    logger.info(
-      { userId, licenseId: licencia.id, producto: registro.productCode },
-      'Código canjeado: licencia activada',
-    );
-
-    const url = urlDelConector(token);
-
-    // El mismo correo que recibe quien compra por la web. Un canje es una
-    // entrega igual que un cobro, y la URL solo existe en este instante: si no
-    // sale ahora, el único sitio donde queda es la pantalla que el comprador
-    // tiene delante.
-    avisarDeLaEntrega({
-      userId,
-      planName: contrato.nombre,
-      connectorUrl: url,
-      expiresAt: licencia.expiresAt,
-    });
-
-    // Un código VENDIDO es una compra: si llegó invitado, se reparten los días
-    // del referido. Una cortesía no (no trajo a nadie que pagara).
-    if (pago) referidosService.premiarCompra({ userId, licenseId: licencia.id });
-
-    // Con el nombre de venta: la pantalla del canje dice «Tu acceso a … está
-    // activo», y sin esto ponía el código interno del producto.
-    return { license: { ...licencia, productName: contrato.nombre }, connectorUrl: url };
+    return canjearRegistro({ userId, registro: await buscarCanjeable(code) });
   },
 
   /**

@@ -22,6 +22,7 @@ const sustituir = (ruta, exports) => {
 const estado = { usuarios: [], ordenes: [], cobros: [], borrados: [] };
 
 sustituir('../src/lib/prisma', {
+  $queryRaw: async () => [],
   user: {
     findUnique: async ({ where }) => estado.usuarios.find((u) => u.email === where.email) ?? null,
     create: async ({ data }) => {

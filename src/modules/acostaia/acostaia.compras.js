@@ -58,6 +58,7 @@ async function compradorDe({ email, nombre, apellido }, { crear }) {
     });
     // Un registro a medias con ese correo chocaría con esta cuenta al verificarse.
     await prisma.pendingRegistration.deleteMany({ where: { email: correo } }).catch(() => undefined);
+    await require('../licensing/activar-pendientes')({ id: nuevo.id, email: correo });
     logger.info({ userId: nuevo.id }, 'Cuenta creada al comprar desde Epicuro');
     return nuevo;
   } catch (error) {

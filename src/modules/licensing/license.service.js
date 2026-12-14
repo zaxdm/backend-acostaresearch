@@ -155,6 +155,7 @@ function avisarDeLaEntrega({ userId, planName, connectorUrl, expiresAt, adjuntar
         to: usuario.email,
         ...(adjuntarGuia && { attachments: await guiaDeInstalacion() }),
         ...plantillas.licenseReady({
+          buyerEmail: usuario.email,
           firstName: usuario.firstName,
           planName,
           connectorUrl,
@@ -183,6 +184,7 @@ function avisarDeLaRenovacion({ userId, planName, expiresAt, adjuntarGuia = fals
         to: usuario.email,
         ...(adjuntarGuia && { attachments: await guiaDeInstalacion() }),
         ...plantillas.licenseRenewed({
+          buyerEmail: usuario.email,
           firstName: usuario.firstName,
           planName,
           expiresAt,
@@ -450,7 +452,8 @@ async function canjearHuella({ registro, plan, userId }) {
         ? sendMail({
             to: usuario.email,
             ...plantillas.huellaReady({
-              firstName: usuario.firstName,
+              buyerEmail: usuario.email,
+          firstName: usuario.firstName,
               planName: plan.name,
               topeDiario: huella.topeDiario,
               expiresAt: huella.expiresAt,
@@ -500,7 +503,8 @@ async function canjearEpicuro({ registro, plan, userId }) {
         ? sendMail({
             to: usuario.email,
             ...plantillas.epicuroReady({
-              firstName: usuario.firstName,
+              buyerEmail: usuario.email,
+          firstName: usuario.firstName,
               planName: plan.name,
               expiresAt: epicuro.expiresAt,
               via: 'codigo',
@@ -594,13 +598,15 @@ async function contratoDelProducto(productCode, { pareja = false } = {}) {
  * Lo usan el canje y la página «Activar mi acceso» del botón del correo, que
  * tiene que decir lo mismo antes de pedir nada.
  */
-async function buscarCanjeable(code) {
+async function buscarCanjeable(code, userId) {
   const normalizado = normalizarCodigo(code);
   const registro = await licenseRepository.findCodeByHash(hashToken(normalizado));
 
   if (!registro) throw codigoInvalido();
 
   if (registro.status === 'REDEEMED') {
+    // Al volver de Google el alta puede haber activado ya esta misma venta.
+    if (userId && registro.redeemedById === userId) return registro;
     throw codigoInvalido(ERROR_CODES.LICENSE_CODE_USED);
   }
 
@@ -816,6 +822,7 @@ function avisarDeLaMembresia({ userId, planName, docsPorMes, expiresAt, renovada
       return sendMail({
         to: usuario.email,
         ...plantillas.documentosReady({
+          buyerEmail: usuario.email,
           firstName: usuario.firstName,
           planName,
           docsPorMes,
@@ -830,27 +837,7 @@ function avisarDeLaMembresia({ userId, planName, docsPorMes, expiresAt, renovada
     });
 }
 
-/**
- * Le manda el código al comprador, sin bloquear la generación.
- *
- * Solo sale si el administrador escribió un correo. Ese campo era «para tu
- * registro» y ahora además entrega: quien paga por Western Union o por una
- * transferencia no tiene cuenta todavía, así que el correo es la única
- * superficie que le alcanza, y dictar doce caracteres por WhatsApp es la forma
- * segura de que uno llegue mal escrito.
- *
- * Que falle el envío no puede tumbar nada: los códigos ya están creados y el
- * administrador los tiene en pantalla para copiarlos. Se registra y se sigue.
- * Por eso la promesa que devuelve nunca falla.
- */
-/**
- * ¿Ese correo ya tiene una cuenta con la que entrar? (28-oct) Decide qué video
- * y qué texto lleva el correo del código. Mismo criterio que «Activar mi
- * acceso» (`authService.activarConCodigo`): la cuenta a medias que abrió una
- * compra de Hotmart no cuenta, porque esa se completa creando la contraseña.
- * Si la consulta falla, se manda la versión de «crear cuenta»: la página del
- * botón se adapta igual al abrirla.
- */
+/** La cuenta por reclamar de Hotmart espera el alta real o la entrada con Google. */
 async function tieneCuentaYa(email) {
   try {
     const usuario = await userRepository.findByEmail(email);
@@ -932,7 +919,7 @@ async function quienesYaLoTienen({ producto, correos, esRenovacion }) {
   return detalles;
 }
 
-function avisarDelCodigo({ buyerEmail, codigos, planName, expiresAt, conector = true }) {
+function avisarDelCodigo({ buyerEmail, planName, conector = true, activacionFallida = false }) {
   // Con el conector va también la guía de instalación en PDF (26-oct): quien
   // recibe el código es un cliente nuevo y lo primero que necesita es instalarlo.
   return Promise.all([
@@ -942,27 +929,22 @@ function avisarDelCodigo({ buyerEmail, codigos, planName, expiresAt, conector = 
     .then(([attachments, tieneCuenta]) =>
       sendMail({
         to: buyerEmail,
-        ...plantillas.activationCode({ codes: codigos, planName, expiresAt, conector, tieneCuenta }),
+        ...plantillas.activationCode({ buyerEmail, planName, conector, tieneCuenta, activacionFallida }),
         attachments,
       }),
     )
     .catch((error) => {
       logger.error(
         { err: error, buyerEmail },
-        'No se pudo enviar el código de activación al comprador',
+        'No se pudo enviar el aviso de acceso al comprador',
       );
     });
 }
 
-/**
- * Manda a cada comprador sus códigos, de uno en uno.
- *
- * En fila y no todos a la vez: treinta envíos simultáneos es la forma de que
- * el SMTP empiece a rechazar, y aquí nadie espera la respuesta.
- */
-async function avisarDeLosCodigos({ envios, planName, expiresAt, conector = true }) {
-  for (const { email, codes } of envios) {
-    await avisarDelCodigo({ buyerEmail: email, codigos: codes, planName, expiresAt, conector });
+/** Avisa de la compra, un correo a la vez para no saturar el SMTP. */
+async function avisarDeLosCodigos({ envios, planName, conector = true }) {
+  for (const { email, activacionFallida } of envios) {
+    await avisarDelCodigo({ buyerEmail: email, planName, conector, activacionFallida });
   }
 }
 
@@ -1145,19 +1127,28 @@ async function emitirParaAdmin(userId, email) {
 }
 
 const licenseService = {
-  /**
-   * Genera códigos de un solo uso. Devuelve los códigos EN CLARO una única vez:
-   * en la base de datos solo queda su hash, así que si no se copian ahora, se
-   * pierden y hay que generar otros.
-   *
-   * Si se indica el correo del comprador, se le mandan también por ahí. La
-   * pantalla del administrador los sigue enseñando igual: el correo puede
-   * rebotar, y en ese caso lo único que queda es lo que se copió a mano.
-   *
-   * Con `buyerEmails` es la misma venta repetida para cada comprador: mismo
-   * producto, mismo medio y mismo importe por código, y cada uno recibe en su
-   * correo solo los suyos.
-   */
+  /** Un registro por producto al darse de alta; no consume renovaciones adicionales. */
+  async activarPorCorreo({ userId, email, excluirProductos = [] }) {
+    const correo = email.trim().toLowerCase();
+    if (!correo || correo.endsWith('.invalid')) return [];
+    const registros = await licenseRepository.findAvailableByEmail(correo);
+    const productos = new Set(excluirProductos);
+    const activados = [];
+    for (const registro of registros) {
+      if (productos.has(registro.productCode)) continue;
+      // Incluso si falla, no se intenta otro del mismo producto por accidente.
+      productos.add(registro.productCode);
+      try {
+        await canjearRegistro({ userId, registro, adjuntarGuia: true });
+        activados.push(registro.id);
+      } catch (error) {
+        logger.error({ err: error, userId, codeId: registro.id }, 'No se pudo activar una compra pendiente tras el alta');
+      }
+    }
+    return activados;
+  },
+
+  /** Registra la venta como códigos internos; entrega el acceso y avisa por correo. */
   async generateCodes({
     cantidad = 1,
     productCode,
@@ -1214,7 +1205,10 @@ const licenseService = {
 
     // Un correo repetido en la lista es un pegado doble, no dos ventas: quien
     // compra dos va con `cantidad`.
-    const compradores = buyerEmails?.length ? [...new Set(buyerEmails)] : [buyerEmail ?? null];
+    const normalizarCorreo = (correo) => correo?.trim().toLowerCase() || null;
+    const compradores = buyerEmails?.length
+      ? [...new Set(buyerEmails.map(normalizarCorreo))]
+      : [normalizarCorreo(buyerEmail)];
 
     // El esquema ya descartó las erratas; aquí se pregunta al DNS si el dominio
     // recibe correo. `zz@hou.com` tiene forma perfecta, no se parece a ningún
@@ -1229,7 +1223,7 @@ const licenseService = {
           field: 'body.buyerEmails',
           message: `${revision.correo}: ${revision.problema}`,
         })),
-        'Hay correos que no pueden recibir el código.',
+        'Hay correos que no pueden recibir el aviso de su acceso.',
       );
     }
 
@@ -1282,26 +1276,28 @@ const licenseService = {
         });
       }
 
-      envios.push({ email: comprador, codes: suyos, activado: false });
+      envios.push({ email: comprador, codes: suyos, activado: false, tieneCuenta: false, activacionFallida: false });
     }
 
     // Todas las filas en una sola escritura: o se crea la venta entera o nada,
     // y no queda media lista con códigos y la otra media sin ellos.
     await licenseRepository.createCodes(filas);
 
-    // Solo el primero de cada comprador: los adicionales siguen siendo códigos
-    // de un uso, para entregarlos o canjearlos después sin renovar por accidente.
+    // Solo la primera unidad por comprador; las adicionales quedan pendientes
+    // para revisión y no renuevan automáticamente.
     for (const envio of envios) {
       if (!envio.email) continue;
       try {
-        if (!(await tieneCuentaYa(envio.email))) continue;
+        envio.tieneCuenta = await tieneCuentaYa(envio.email);
+        if (!envio.tieneCuenta) continue;
         const usuario = await userRepository.findByEmail(envio.email);
         const registro = await buscarCanjeable(envio.codes[0]);
         await canjearRegistro({ userId: usuario.id, registro, adjuntarGuia: true });
         envio.activado = true;
       } catch (error) {
         // El repositorio revierte código, entrega y pago juntos si falla el canje.
-        // La venta sigue: el comprador recibe el código disponible de siempre.
+        // La venta sigue pendiente; el panel avisa del fallo sin entregar códigos.
+        envio.activacionFallida = true;
         logger.error({ err: error, buyerEmail: envio.email }, 'No se pudo activar automáticamente el código');
       }
     }
@@ -1317,9 +1313,7 @@ const licenseService = {
       'Códigos de activación generados',
     );
 
-    const conCorreo = envios
-      .map((envio) => ({ ...envio, codes: envio.activado ? envio.codes.slice(1) : envio.codes }))
-      .filter((envio) => envio.email && envio.codes.length > 0);
+    const conCorreo = envios.filter((envio) => envio.email && !envio.activado);
     if (avisar && conCorreo.length > 0) {
       // El nombre del plan sale del mismo sitio que en una compra, para que el
       // comprador lea lo mismo que vio en la web al pagar.
@@ -1408,6 +1402,7 @@ const licenseService = {
 
     return {
       email: registro.buyerEmail ?? null,
+      productCode: registro.productCode,
       producto: membresia?.name ?? contrato.nombre,
       conector: !membresia,
       ...(membresia?.kind === 'HUELLA' && { huella: true }),
@@ -1423,7 +1418,9 @@ const licenseService = {
    * (ver `license.detector.js`) y se corta revocando.
    */
   async redeemCode({ userId, code }) {
-    return canjearRegistro({ userId, registro: await buscarCanjeable(code) });
+    const registro = await buscarCanjeable(code, userId);
+    if (registro.status === 'REDEEMED') return { yaActivado: true };
+    return canjearRegistro({ userId, registro });
   },
 
   /**

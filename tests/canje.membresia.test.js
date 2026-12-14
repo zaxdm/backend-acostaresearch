@@ -238,7 +238,7 @@ test('avisa por correo de la membresía, no de una licencia', async () => {
 
   assert.equal(correos.length, 1);
   assert.match(correos[0].subject, /membresía/i);
-  assert.match(correos[0].text, /activado tu código/i);
+  assert.match(correos[0].text, /ya tienes acceso/i);
   assert.match(correos[0].text, /10 documentos al mes/);
   assert.doesNotMatch(correos[0].text, /conector/i);
 });

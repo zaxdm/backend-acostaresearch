@@ -397,6 +397,7 @@ const authService = {
           // cuenta se había quedado a medias, esto la termina de abrir.
           emailVerifiedAt: porCorreo.emailVerifiedAt ?? new Date(),
         });
+        if (!porCorreo.emailVerifiedAt) await require('../licensing/activar-pendientes')(user);
         logger.info({ userId: user.id }, 'Cuenta existente enlazada con Google');
       } else {
         user = await userRepository.create({
@@ -495,7 +496,7 @@ const authService = {
     // La cuenta que abrió una compra en Hotmart se completa en vez de crear otra.
     const user = porReclamar
       ? await userRepository.update(porReclamar.id, datosUsuario)
-      : await userRepository.create({ email: vista.email, ...datosUsuario });
+      : await userRepository.create({ email: vista.email, ...datosUsuario }, { activarCompras: false });
 
     // Un registro a medias con este correo ya no sirve: la cuenta existe.
     await prisma.pendingRegistration.deleteMany({ where: { email: vista.email } });
@@ -509,6 +510,8 @@ const authService = {
     logger.info({ userId: user.id, email: user.email }, 'Cuenta creada desde el botón del código');
 
     const canje = await licenseService.redeemCode({ userId: user.id, code: codigo });
+    // El enlace antiguo elige su venta; no se consume otra del mismo producto.
+    await require('../licensing/activar-pendientes')(user, { excluirProductos: [vista.productCode] });
 
     const { token, expiresAt, data } = await issueRefreshToken({
       userId: user.id,

@@ -63,20 +63,24 @@ const pendingRegistrationRepository = {
    * Como `promoteToUser`, pero sobre la cuenta que ya abrió una compra en
    * Hotmart: le pone la contraseña y los datos del alta en vez de crear otra.
    */
-  claimUser(pendingId, userId, datosUsuario, select) {
-    return prisma.$transaction(async (tx) => {
+  async claimUser(pendingId, userId, datosUsuario, select) {
+    const user = await prisma.$transaction(async (tx) => {
       const user = await tx.user.update({ where: { id: userId }, data: datosUsuario, select });
       await tx.pendingRegistration.delete({ where: { id: pendingId } });
       return user;
     });
+    await require('../licensing/activar-pendientes')(user);
+    return user;
   },
 
-  promoteToUser(pendingId, datosUsuario, select) {
-    return prisma.$transaction(async (tx) => {
+  async promoteToUser(pendingId, datosUsuario, select) {
+    const user = await prisma.$transaction(async (tx) => {
       const user = await tx.user.create({ data: datosUsuario, select });
       await tx.pendingRegistration.delete({ where: { id: pendingId } });
       return user;
     });
+    await require('../licensing/activar-pendientes')(user);
+    return user;
   },
 };
 

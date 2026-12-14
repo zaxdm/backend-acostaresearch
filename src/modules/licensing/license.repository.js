@@ -71,6 +71,16 @@ const licenseRepository = {
     return prisma.activationCode.createMany({ data: filas });
   },
 
+  /** Incluye ventas antiguas con espacios o mayúsculas; la consulta está parametrizada. */
+  findAvailableByEmail(email) {
+    return prisma.$queryRaw`
+      SELECT * FROM activation_codes
+      WHERE status = 'AVAILABLE' AND LOWER(TRIM(buyerEmail)) = ${email}
+        AND (expiresAt IS NULL OR expiresAt > ${new Date()})
+      ORDER BY createdAt ASC, id ASC
+    `;
+  },
+
   findCodeByHash(codeHash) {
     return prisma.activationCode.findUnique({ where: { codeHash } });
   },

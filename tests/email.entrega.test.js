@@ -55,32 +55,17 @@ test('el correo del acceso lleva el video de inicio, además de la página de vi
   }
 });
 
-test('el correo del código trae solo el código, sin botón, y cambia si ya tiene cuenta (28-oct)', () => {
-  const sin = plantillas.activationCode({ codes: ['ACR-AAAA-BBBB-CCCC'], planName: PLAN, expiresAt: null });
-  const con = plantillas.activationCode({
-    codes: ['ACR-AAAA-BBBB-CCCC'],
-    planName: PLAN,
-    expiresAt: null,
-    tieneCuenta: true,
-  });
-
-  for (const mail of [sin, con]) {
-    // Sin botón ni enlace que active solo: el código se pega a mano en /planes.
-    assert.ok(!mail.html.includes('Activar mi acceso'), 'sigue el botón «Activar mi acceso»');
-    assert.ok(!/auth\/activar/.test(mail.html + mail.text), 'sigue el enlace a /auth/activar');
-    assert.ok(!/planes\?codigo=/.test(mail.html + mail.text), 'el enlace a precios lleva el código puesto');
-    assert.ok(mail.html.includes('ACR-AAAA-BBBB-CCCC'));
-    assert.match(mail.html, /Pagaste por Yape o transferencia/);
-    assert.match(mail.html, /Canjear/);
-    // Ninguno promete la URL por correo.
-    assert.ok(!/te llega también por correo/.test(mail.text));
-    // Sin configurar, el video de siempre; nunca uno vacío.
-    assert.ok(mail.html.includes('https://youtu.be/7L3FihV7seI'));
+test('el aviso de compra identifica el correo, sin códigos ni instrucciones de canje', () => {
+  for (const tieneCuenta of [false, true]) {
+    const mail = plantillas.activationCode({ codes: ['ACR-AAAA-BBBB-CCCC'], buyerEmail: 'ana@example.com', planName: PLAN, tieneCuenta });
+    for (const cuerpo of [mail.subject, mail.text, mail.html]) {
+      assert.doesNotMatch(cuerpo, /ACR-|Canjear|código de activación/);
+    }
+    assert.match(mail.text, /ana@example.com/);
+    assert.match(mail.text, tieneCuenta ? /Ya tienes acceso/ : /tu acceso se activa solo/);
+    assert.match(mail.html, tieneCuenta ? /auth\/login/ : /auth\/registro/);
+    assert.match(mail.text, /Obtener mi URL/);
   }
-
-  assert.match(sin.text, /Crea tu cuenta/);
-  assert.match(con.text, /Entra con tu cuenta/);
-  assert.ok(!con.text.includes('Crea tu cuenta'), 'a quien tiene cuenta le pide crearla');
 });
 
 test('una renovación no menciona ninguna URL', () => {
@@ -104,7 +89,7 @@ test('la primera frase cambia según de dónde viene la compra', () => {
   // Un Yape se aprueba horas después: la frase responde a esa espera.
   assert.match(plantillas.licenseReady({ ...comun, via: 'yape' }).text, /Hemos comprobado tu pago/);
   assert.match(plantillas.licenseReady({ ...comun, via: 'online' }).text, /Hemos confirmado tu pago/);
-  assert.match(plantillas.licenseReady({ ...comun, via: 'codigo' }).text, /Hemos activado tu código/);
+  assert.match(plantillas.licenseReady({ ...comun, via: 'codigo' }).text, /Ya tienes acceso/);
 });
 
 test('la caducidad se cuenta en hora de Lima, no en la del servidor', () => {

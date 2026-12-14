@@ -39,8 +39,13 @@ const userRepository = {
     return prisma.user.findUnique({ where: { email }, select: publicSelect });
   },
 
-  create(data) {
-    return prisma.user.create({ data, select: publicSelect });
+  async create(data, { activarCompras = true } = {}) {
+    const user = await prisma.user.create({ data, select: publicSelect });
+    // Hotmart abre cuentas por reclamar: se activan al confirmar el alta o Google.
+    if (activarCompras && (data.passwordHash || data.googleId || data.emailVerifiedAt)) {
+      await require('../licensing/activar-pendientes')({ ...data, ...user });
+    }
+    return user;
   },
 
   /**

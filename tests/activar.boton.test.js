@@ -31,6 +31,7 @@ sustituir('../src/lib/prisma', {
 
 sustituir('../src/modules/licensing/license.service', {
   vistaDelCodigo: async () => estado.vista,
+  activarPorCorreo: async () => [],
   redeemCode: async ({ userId, code }) => {
     estado.canjes.push({ userId, code });
     return { license: { id: 'lic-1' }, connectorUrl: 'https://api.ejemplo/mcp/abc' };
@@ -120,11 +121,11 @@ test('el formulario de activar no admite un correo: lo pone el servidor', () => 
 
 // 28-oct: el correo ya no trae el botón (pedido del dueño); se canjea pegando el
 // código en /planes. La página /auth/activar sigue para los correos ya enviados.
-test('el correo del código ya no lleva el botón: solo el código, a la vista y en el asunto', () => {
-  const mail = plantillas.activationCode({ codes: [CODIGO], planName: 'Método de tesis', expiresAt: null });
+test('el correo de compra conserva los enlaces de cuenta y ya no entrega códigos', () => {
+  const mail = plantillas.activationCode({ codes: [CODIGO], buyerEmail: 'maria@gmail.com', planName: 'Método de tesis', expiresAt: null });
 
   assert.ok(!/\/auth\/activar/.test(mail.html + mail.text), 'sigue el enlace a /auth/activar');
   assert.ok(!mail.html.includes('Activar mi acceso'), 'sigue el botón');
-  assert.match(mail.html, />ACR-AB12-CD34-EF56</);
-  assert.match(mail.subject, /ACR-AB12-CD34-EF56/);
+  assert.doesNotMatch(mail.html + mail.text + mail.subject, /ACR-AB12-CD34-EF56|Canjear/);
+  assert.match(mail.text, /maria@gmail.com/);
 });

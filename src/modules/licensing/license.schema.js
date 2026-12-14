@@ -60,6 +60,9 @@ const generateCodesSchema = z
     pareja: z.boolean().default(false),
   })
   .superRefine((datos, ctx) => {
+    if (!datos.buyerEmail && !datos.buyerEmails) {
+      ctx.addIssue({ code: 'custom', path: ['buyerEmail'], message: 'Escribe el correo del comprador.' });
+    }
     if (datos.buyerEmail && datos.buyerEmails) {
       ctx.addIssue({
         code: 'custom',

@@ -30,7 +30,7 @@ const licenseController = {
     return created(
       res,
       resultado,
-      'Códigos generados. Cópialos ahora: no se pueden volver a consultar.',
+      'Accesos guardados por correo. Revisa el resultado de cada comprador.',
     );
   }),
 

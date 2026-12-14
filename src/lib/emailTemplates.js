@@ -504,7 +504,7 @@ function confirmacionDePago(via, planName) {
   const producto = `«${planName}»`;
 
   if (via === 'yape') return `hemos comprobado tu pago de ${producto}`;
-  if (via === 'codigo') return `hemos activado tu código de ${producto}`;
+  if (via === 'codigo') return `ya tienes acceso a ${producto}`;
   // Un alumno que entra por el enlace de su universidad o de su asesor.
   if (via === 'grupo') return `hemos activado tu acceso a ${producto} como parte de tu grupo`;
   return `hemos confirmado tu pago de ${producto}`;
@@ -619,7 +619,7 @@ const DONDE_LA_URL =
 // Desde el 28-oct este correo NO lleva la URL (pedido del dueño): se saca en el
 // panel con «Obtener mi URL». Se sigue recibiendo `connectorUrl` para no tocar a
 // quien lo llama, pero no se usa.
-function licenseReady({ firstName, planName, expiresAt, via }) {
+function licenseReady({ buyerEmail, firstName, planName, expiresAt, via }) {
   const panel = `${appUrl()}/perfil`;
   const guia = guiaUrl();
   // /tutoriales se retiró el 20-oct; los correos ya enviados redirigen aquí.
@@ -632,6 +632,7 @@ function licenseReady({ firstName, planName, expiresAt, via }) {
     subject: 'Tu acceso al método está activo · Acosta Research',
     text: [
       `Hola ${firstName}:`,
+      ...(buyerEmail ? [`Entra con este correo (${buyerEmail}).`] : []),
       '',
       `${enMayuscula(confirmacion)} y tu acceso ya está activo. ${vigencia}`,
       '',
@@ -661,6 +662,7 @@ function licenseReady({ firstName, planName, expiresAt, via }) {
       'Tu acceso al método está activo',
       `<p style="margin:0 0 20px;font-size:15px;line-height:1.6">Hola ${escapar(firstName)}:
          ${confirmacionDePago(via, escapar(planName))} y tu acceso ya está activo. ${vigencia}</p>
+       ${buyerEmail ? `<p>Entra con este correo (${escapar(buyerEmail)}).</p>` : ''}
 
        <p style="margin:0 0 24px;padding:12px 16px;background:#f2f6fe;border-radius:10px;
                  font-size:14px;line-height:1.6;color:#1a3fa8">
@@ -794,7 +796,7 @@ function licenseExpiring({ firstName, planName, expiresAt, dias }) {
   };
 }
 
-function licenseRenewed({ firstName, planName, expiresAt, via }) {
+function licenseRenewed({ buyerEmail, firstName, planName, expiresAt, via }) {
   const panel = `${appUrl()}/perfil`;
   const vence = fecha(expiresAt);
   const hasta = vence ? `hasta el ${vence}` : 'sin fecha de caducidad';
@@ -804,6 +806,7 @@ function licenseRenewed({ firstName, planName, expiresAt, via }) {
     subject: 'Tu acceso al método se renovó · Acosta Research',
     text: [
       `Hola ${firstName}:`,
+      ...(buyerEmail ? [`Entra con este correo (${buyerEmail}).`] : []),
       '',
       `${enMayuscula(confirmacion)}. Tu acceso queda ampliado ${hasta}.`,
       '',
@@ -816,6 +819,7 @@ function licenseRenewed({ firstName, planName, expiresAt, via }) {
       `<p style="margin:0 0 18px;font-size:15px;line-height:1.6">Hola ${escapar(firstName)}:
          ${confirmacionDePago(via, escapar(planName))}. Tu acceso queda
          ampliado <strong>${hasta}</strong>.</p>
+       ${buyerEmail ? `<p>Entra con este correo (${escapar(buyerEmail)}).</p>` : ''}
 
        <p style="margin:0 0 22px;padding:14px 16px;background:#e7f6ef;border-radius:10px;
                  font-size:14px;line-height:1.6;color:#12734b">
@@ -987,7 +991,7 @@ function wordsReady({ firstName, planName, words, expiresAt, via }) {
  * Gemelo de `wordsReady` y de `licenseReady`: sale de `payment.delivery`, que
  * es por donde pasan por igual la pasarela y la aprobación de un Yape.
  */
-function documentosReady({ firstName, planName, docsPorMes, expiresAt, via, renovada }) {
+function documentosReady({ buyerEmail, firstName, planName, docsPorMes, expiresAt, via, renovada }) {
   const enlace = `${appUrl()}/preparar-documento`;
   const vence = fecha(expiresAt);
   const hasta = vence ? ` Tu membresía vale hasta el ${vence}.` : '';
@@ -1001,6 +1005,7 @@ function documentosReady({ firstName, planName, docsPorMes, expiresAt, via, reno
     subject: `${titulo} · Acosta Research`,
     text: [
       `Hola ${firstName}:`,
+      ...(buyerEmail ? [`Entra con este correo (${buyerEmail}).`] : []),
       '',
       `${enMayuscula(confirmacion)}. Puedes preparar hasta ${docsPorMes} documentos al mes:`,
       'corregir tu inglés académico o traducirlo.' + hasta,
@@ -1013,6 +1018,7 @@ function documentosReady({ firstName, planName, docsPorMes, expiresAt, via, reno
          ${confirmacionDePago(via, escapar(planName))}. Puedes preparar hasta
          <strong>${docsPorMes} documentos al mes</strong>: corregir tu inglés académico,
          o traducirlo a español, inglés, portugués o chino.${hasta}</p>
+       ${buyerEmail ? `<p>Entra con este correo (${escapar(buyerEmail)}).</p>` : ''}
 
        <p style="margin:0;font-size:14px">
          <a href="${enlace}" style="color:#1a56db">Subir mi primer documento</a>
@@ -1026,7 +1032,7 @@ function documentosReady({ firstName, planName, docsPorMes, expiresAt, via, reno
  * Al comprador: su plan de Epicuro.ai está activo (10-nov-2026). Va a Epicuro,
  * no a acostaresearch.com: allí lo usa.
  */
-function epicuroReady({ firstName, planName, expiresAt, via, renovada }) {
+function epicuroReady({ buyerEmail, firstName, planName, expiresAt, via, renovada }) {
   const enlace = env.ACOSTAIA_URL || 'https://epicuro.ai';
   const vence = fecha(expiresAt);
   const hasta = vence ? ` Vale hasta el ${vence}.` : '';
@@ -1037,6 +1043,7 @@ function epicuroReady({ firstName, planName, expiresAt, via, renovada }) {
     subject: `${titulo} · Epicuro.ai`,
     text: [
       `Hola ${firstName}:`,
+      ...(buyerEmail ? [`Entra con este correo (${buyerEmail}).`] : []),
       '',
       `${enMayuscula(confirmacion)}. Ya puedes usarlo en Epicuro.ai con tu mismo correo.${hasta}`,
       '',
@@ -1047,6 +1054,7 @@ function epicuroReady({ firstName, planName, expiresAt, via, renovada }) {
       `<p style="margin:0 0 20px;font-size:15px;line-height:1.6">Hola ${escapar(firstName)}:
          ${confirmacionDePago(via, escapar(planName))}. Ya puedes usarlo en Epicuro.ai
          con tu mismo correo.${hasta}</p>
+       ${buyerEmail ? `<p>Entra con este correo (${escapar(buyerEmail)}).</p>` : ''}
 
        <p style="margin:0;font-size:14px">
          <a href="${enlace}" style="color:#1a56db">Entrar a Epicuro.ai</a>
@@ -1062,7 +1070,7 @@ function epicuroReady({ firstName, planName, expiresAt, via, renovada }) {
  * El enlace va a /huella de acostaresearch.com y no a Huella directo: allí
  * inicia sesión (si hace falta) y entra ya reconocido, con sus 20 al día.
  */
-function huellaReady({ firstName, planName, topeDiario, expiresAt, via, renovada }) {
+function huellaReady({ buyerEmail, firstName, planName, topeDiario, expiresAt, via, renovada }) {
   const enlace = `${appUrl()}/huella`;
   const vence = fecha(expiresAt);
   const hasta = vence ? ` Vale hasta el ${vence}.` : '';
@@ -1074,6 +1082,7 @@ function huellaReady({ firstName, planName, topeDiario, expiresAt, via, renovada
     subject: `${titulo} · Huella IA`,
     text: [
       `Hola ${firstName}:`,
+      ...(buyerEmail ? [`Entra con este correo (${buyerEmail}).`] : []),
       '',
       `${enMayuscula(confirmacion)}. Ya tienes ${cuantos} en Huella IA.${hasta}`,
       '',
@@ -1084,6 +1093,7 @@ function huellaReady({ firstName, planName, topeDiario, expiresAt, via, renovada
       titulo,
       `<p style="margin:0 0 20px;font-size:15px;line-height:1.6">Hola ${escapar(firstName)}:
          ${confirmacionDePago(via, escapar(planName))}. Ya tienes ${cuantos} en Huella IA.${hasta}</p>
+       ${buyerEmail ? `<p>Entra con este correo (${escapar(buyerEmail)}).</p>` : ''}
 
        <p style="margin:0 0 12px;font-size:14px;line-height:1.6">Entra siempre con tu cuenta, desde este
          enlace o con «Iniciar sesión» en Huella IA. Si entras sin sesión, Huella te da los 5 de siempre.</p>
@@ -1271,169 +1281,33 @@ function manualPaymentRejected({ firstName, planName, motivo }) {
   };
 }
 
-/**
- * Al comprador que pagó fuera de la web: aquí está tu código de activación.
- *
- * Es el correo de quien pagó por Western Union, por transferencia o por un Yape
- * que llegó al WhatsApp, y todavía no tiene cuenta. No puede recibir la URL del
- * conector —esa nace al canjear, y el canje necesita una cuenta—, así que lo que
- * recibe es el código y el camino para llegar a ella.
- *
- * EL CÓDIGO VA TAMBIÉN EN EL ASUNTO
- * ----------------------------------
- * Por lo mismo que el de verificación: entre que se paga y se crea la cuenta
- * pasan horas o días, y este correo se busca en la bandeja mucho después. Con
- * el código en el asunto se encuentra sin abrir nada.
- *
- * EL ORDEN DE LOS PASOS IMPORTA
- * ------------------------------
- * Primero crear la cuenta, después canjear: canjear pide sesión iniciada.
- * Decirlo en ese orden evita el mensaje de «no encuentro dónde meterlo».
- *
- * Se canjea en la página de precios, que es el único sitio donde se puede. Con
- * un solo código el enlace lo lleva ya escrito en el recuadro.
+/** Aviso de compra por correo, sin exponer el registro interno de activación.
+ * /auth/activar se conserva para enlaces enviados antes de este cambio.
  */
-/**
- * `conector` dice qué recibe al canjear: la URL que se pega en Claude, o los
- * documentos de una membresía de «Preparar documento», que no instala nada.
- * Prometerle un conector a quien compró documentos le deja esperando un correo
- * que no va a llegar.
- */
-/**
- * `tieneCuenta` (28-oct): si el correo del comprador ya tiene cuenta, el primer
- * paso es entrar con ella en vez de crear una, y el video es el de «entrar y
- * activar». Lo decide quien envía (`avisarDelCodigo`), mirando la base.
- *
- * SIN BOTÓN (28-oct, pedido del dueño): el correo ya no trae «Activar mi
- * acceso». Va el código y dos pasos: crear la cuenta (o entrar) y pegarlo en la
- * página de precios, en «¿Pagaste por Yape o transferencia?». El enlace a la
- * página va sin el código: se pega a mano, como enseña el video. La página
- * /auth/activar sigue viva para los correos que ya salieron con el botón.
- */
-function activationCode({ codes, planName, expiresAt, conector = true, tieneCuenta = false }) {
-  const video = videoDeActivar(tieneCuenta);
-  const registro = `${appUrl()}/auth/registro`;
-  const acceso = `${appUrl()}/auth/login`;
-  const canje = `${appUrl()}/planes`;
-  const vence = fecha(expiresAt);
-  const caduca = vence ? ` Tienes hasta el ${vence} para canjearlo.` : '';
-  const varios = codes.length > 1;
-  const titulo = varios ? 'Tus códigos de activación' : 'Tu código de activación';
-  const recuadro = '«¿Pagaste por Yape o transferencia?»';
-
-  const bloques = codes
-    .map(
-      (codigo) => `<tr>
-           <td align="center" style="background:#f2f6fe;border:1px solid #d7e3fb;border-radius:12px;
-                     padding:22px 16px">
-             <div style="font-family:Consolas,'Courier New',monospace;font-size:23px;font-weight:700;
-                         letter-spacing:.06em;color:#1a3fa8;word-break:break-all">${escapar(codigo)}</div>
-           </td>
-         </tr>
-         <tr><td style="height:10px;line-height:10px">&nbsp;</td></tr>`,
-    )
-    .join('');
-
-  const paso1Texto = tieneCuenta
-    ? `Entra con tu cuenta en ${acceso}`
-    : `Crea tu cuenta en ${registro} (con este mismo correo)`;
-  const paso1Html = tieneCuenta
-    ? `Entra con tu cuenta en <a href="${acceso}" style="color:#1a56db">acostaresearch.com</a>.`
-    : `Crea tu cuenta en <a href="${registro}" style="color:#1a56db">acostaresearch.com</a>,
-       con este mismo correo.`;
-  const paso2Texto = `En la página de precios (${canje}), en ${recuadro}, pega ${varios ? 'cada código' : 'tu código'} y pulsa «Canjear».`;
-  const paso2Html = `En <a href="${canje}" style="color:#1a56db">la página de precios</a>, en
-       <strong>${recuadro}</strong>, pega ${varios ? 'cada código' : 'tu código'} y pulsa
-       <strong>«Canjear»</strong>.`;
-  const despues = conector
-    ? `En cuanto lo canjees entras a tu panel. Para conectarlo: ${DONDE_LA_URL}`
-    : 'En cuanto lo canjees podrás preparar tus documentos desde la web. No hay nada que instalar.';
-
+function activationCode({ buyerEmail, planName, conector = true, tieneCuenta = false, activacionFallida = false }) {
+  const enlace = `${appUrl()}/auth/${tieneCuenta ? 'login' : 'registro'}`;
+  const mensaje = activacionFallida
+    ? `Tu compra de ${planName} está guardada para ${buyerEmail}. La activación está pendiente; respóndenos para ayudarte.`
+    : tieneCuenta
+      ? `Ya tienes acceso a ${planName}; entra con este correo (${buyerEmail}).`
+      : `Crea tu cuenta con este correo (${buyerEmail}) y tu acceso se activa solo.`;
+  const boton = tieneCuenta ? 'Entrar a mi cuenta' : 'Crear mi cuenta';
   return {
-    // Con un solo código —que es el caso normal— va en el asunto. Con varios no
-    // cabe, y quien compra un lote no lo busca de memoria.
-    subject: varios
-      ? `${titulo} · Acosta Research`
-      : `${codes[0]} es tu código de activación · Acosta Research`,
+    subject: `Tu acceso a ${planName} · Acosta Research`,
     text: [
-      'Hola:',
-      '',
-      `Recibimos tu pago de «${planName}».`,
-      '',
-      `${varios ? 'Tus códigos de activación son' : 'Tu código de activación es'}:`,
-      ...codes.map((codigo) => `  ${codigo}`),
-      `${varios ? 'Son' : 'Es'} de un solo uso.${caduca}`,
-      '',
-      'Cómo activarlo:',
-      `  1. ${paso1Texto}.`,
-      `  2. ${paso2Texto}`,
-      '',
-      despues,
-      '',
-      // La guía va ya con el código (24-oct, Benicio): quien paga quiere ver
-      // cómo se instala sin esperar al segundo correo.
+      'Hola:', '', `Tu compra de ${planName}.`, '', mensaje, '', `${boton}: ${enlace}`, '',
       ...(conector
-        ? ['Cómo activarlo, en video:', video, `Guía de instalación con capturas (PDF): ${guiaUrl()}`, '', ...conectarPorIaTexto(), '']
-        : []),
+        ? [`Para conectarlo: ${DONDE_LA_URL}`, `Guía de instalación (PDF): ${guiaUrl()}`, '', ...conectarPorIaTexto(), '']
+        : ['Encontrarás tu compra en tu cuenta.', '']),
       'Si algo no te cuadra, respóndenos a este mensaje.',
     ].join('\n'),
     html: layout(
-      titulo,
-      `<p style="margin:0 0 20px;font-size:15px;line-height:1.6">Hola: recibimos tu pago de
-         <strong>${escapar(planName)}</strong>. ${varios ? 'Estos son tus códigos' : 'Este es tu código'}
-         de activación:</p>
-
-       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-         ${bloques}
-       </table>
-
-       <p style="margin:4px 0 22px;font-size:13.5px;line-height:1.65;color:#7b8794">
-         ${varios ? 'Son de un solo uso' : 'Es de un solo uso'}.${caduca}
-       </p>
-
-       <p style="margin:0 0 10px;font-size:15px;font-weight:650">Cómo activarlo</p>
-       <table role="presentation" cellpadding="0" cellspacing="0" border="0"
-              style="margin:0 0 20px;font-size:14px;line-height:1.6;color:#52606d">
-         <tr>
-           <td style="padding:0 10px 8px 0;color:#1a56db;font-weight:700;vertical-align:top">1</td>
-           <td style="padding:0 0 8px">${paso1Html}</td>
-         </tr>
-         <tr>
-           <td style="padding:0 10px 0 0;color:#1a56db;font-weight:700;vertical-align:top">2</td>
-           <td>${paso2Html}</td>
-         </tr>
-       </table>
-
-       <p style="margin:0 0 18px;font-size:14px;line-height:1.65;color:#52606d">${despues}</p>
-${
-  conector
-    ? `
-       <p style="margin:0 0 10px;font-size:13px;font-weight:650;color:#52606d">
-         CÓMO ACTIVARLO, EN VIDEO
-       </p>
-       <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 12px">
-         <tr>
-           <td style="border-radius:10px;background:#1a56db">
-             <a href="${video}" style="display:inline-block;padding:13px 26px;font-size:15px;
-                       font-weight:650;color:#ffffff;text-decoration:none">▶ Ver el video</a>
-           </td>
-         </tr>
-       </table>
-       <p style="margin:0 0 22px;font-size:13.5px">
-         <a href="${guiaUrl()}" style="color:#1a56db">Guía de instalación en PDF, con capturas</a>
-       </p>
-${conectarPorIaHtml()}
-`
-    : ''
-}
-       <p style="margin:0;font-size:13.5px;line-height:1.65;color:#7b8794">
-         Si algo no te cuadra, responde a este mensaje y lo miramos.
-       </p>`,
-      {
-        preheader: varios
-          ? `${codes.length} códigos de activación de ${escapar(planName)}.`
-          : `Tu código es ${escapar(codes[0])}. Créalo o entra y canjéalo en la página de precios.`,
-      },
+      'Tu acceso',
+      `<p>Tu compra de ${escapar(planName)}.</p><p>${escapar(mensaje)}</p>
+       <p><a href="${enlace}">${boton}</a></p>
+       ${conector ? `<p>${DONDE_LA_URL}</p><p><a href="${guiaUrl()}">Guía de instalación en PDF</a></p>${conectarPorIaHtml()}` : '<p>Encontrarás tu compra en tu cuenta.</p>'}
+       <p>Si algo no te cuadra, responde a este mensaje y lo miramos.</p>`,
+      { preheader: mensaje },
     ),
   };
 }

@@ -1,11 +1,14 @@
 'use strict';
 const { createHash, randomUUID } = require('node:crypto');
 const { solicitaPrueba } = require('./social.schema');
+const { nombrePerfil } = require('./social.inbox');
 const hash = (...p) => createHash('sha256').update(JSON.stringify(p)).digest('hex');
 const TERMINADOS = ['ENVIADO', 'HUMANO', 'ERROR', 'INCIERTO', 'IGNORADO'];
 const ACTIVOS = ['PENDIENTE', 'PROCESANDO', 'LISTO', 'ENVIANDO'];
 const ventana = (fecha, ahora) => fecha && new Date(fecha) <= ahora && ahora - new Date(fecha) < 86400000;
 const TURNO_EQUIPO_MS = 2 * 3600000;
+const ESPERA_RAFAGA_MS = 20000;
+const MAX_RAFAGA_MS = 90000;
 // Responder a un comentario (en público o con la respuesta privada) no depende de la ventana de 24 h, sino de los 7 días del comentario.
 const sobreComentario = (e) => e.tipo === 'comentario' || e.tipo === 'respuesta_privada';
 const { avisoFijo } = require('./social.text');
@@ -30,7 +33,7 @@ function limitarTexto(texto, canal) {
 /** Cola persistente. Solo reintenta envíos rechazados de forma inequívoca.
  * Un envío interrumpido tras llamar a Meta queda INCIERTO para revisión humana.
  */
-function crearWorker({ db, engine, transport, config, ahora = () => new Date(), notificar = async () => {} }) {
+function crearWorker({ db, engine, transport, config, ahora = () => new Date(), notificar = async () => {}, esperaMs = ESPERA_RAFAGA_MS }) {
   async function recibir(eventos) {
     for (const e of eventos) {
       const clave = hash(e.canal, e.cuenta, e.evento);
@@ -41,15 +44,32 @@ function crearWorker({ db, engine, transport, config, ahora = () => new Date(), 
           let c = await tx.socialConversacion.upsert({
             where: { clave: identidad }, update: {},
             // `previo`: la respuesta privada a su comentario (sondeo de Messenger), para que el bot sepa qué se le dijo.
-            create: { clave: identidad, canal: e.canal, cuenta: e.cuenta, contacto: e.contacto, nombre: (e.nombre || '').slice(0, 120), historial: e.previo ? [{ rol: 'asistente', texto: String(e.previo).slice(0, 4000) }] : [] },
+            create: { clave: identidad, canal: e.canal, cuenta: e.cuenta, contacto: e.contacto, nombre: !e.eco ? nombrePerfil(e.nombre) : '', historial: e.previo ? [{ rol: 'asistente', texto: String(e.previo).slice(0, 4000) }] : [] },
           });
+          // Serializa recepción y reclamación en la misma fila antes de buscar la ráfaga.
+          c = await tx.socialConversacion.update({ where: { id: c.id }, data: { ultimoMensajeAt: ahora() } });
           // El eco de un envío propio no debe pausar el bot. Puede llegar antes de guardar su ID.
           const propio = e.eco && await tx.socialTrabajo.findFirst({ where: {
             conversacionId: c.id, OR: [{ metaId: e.evento }, { estado: 'ENVIANDO', OR: [{ respuesta: e.texto }, { autor: 'ADMIN', texto: e.texto }] }],
           } });
+          let evento = e;
+          let proximoAt = ahora();
+          if (!e.eco && e.tipo === 'privado' && !c.humano) {
+            // Solo se agrupan trabajos nuevos: nunca un reintento ni una respuesta ya preparada.
+            const [anterior] = await tx.socialTrabajo.findMany({ where: {
+              conversacionId: c.id, autor: 'CLIENTE', estado: 'PENDIENTE', intentos: 0, respuesta: null, revision: c.revision,
+            }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1 });
+            const rafaga = anterior?.evento?.tipo === 'privado' && anterior.evento.rafaga;
+            const continuar = rafaga && ahora().getTime() < rafaga.desde + MAX_RAFAGA_MS;
+            const desde = continuar ? rafaga.desde : ahora().getTime();
+            const mensajes = [...(continuar ? rafaga.mensajes : []), { texto: e.texto || '', ...(e.adjunto ? { adjunto: e.adjunto } : {}) }];
+            evento = { ...e, rafaga: { desde, mensajes } };
+            proximoAt = new Date(Math.min(ahora().getTime() + esperaMs, desde + MAX_RAFAGA_MS));
+            if (continuar) await tx.socialTrabajo.update({ where: { id: anterior.id }, data: { estado: 'IGNORADO' } });
+          }
           await tx.socialTrabajo.create({ data: {
             clave, conversacionId: c.id, autor: e.eco ? 'ADMIN' : 'CLIENTE',
-            texto: ((e.adjunto && e.texto ? `${e.adjunto}\n${e.texto}` : e.texto || e.adjunto) || '(Adjunto no procesado)').slice(0, 4000), evento: e,
+            texto: ((e.adjunto && e.texto ? `${e.adjunto}\n${e.texto}` : e.texto || e.adjunto) || '(Adjunto no procesado)').slice(0, 4000), evento, proximoAt,
             estado: propio ? 'IGNORADO' : e.eco ? 'ENVIADO' : 'PENDIENTE',
             metaId: e.eco ? e.evento : null, revision: c.revision,
           } });
@@ -57,7 +77,7 @@ function crearWorker({ db, engine, transport, config, ahora = () => new Date(), 
           const fecha = new Date(e.timestamp);
           const mensajeAt = !Number.isNaN(fecha.getTime()) && fecha < ahora() ? fecha : ahora();
           c = await tx.socialConversacion.update({ where: { id: c.id }, data: {
-            ...(e.nombre ? { nombre: e.nombre.slice(0, 120) } : {}),
+            ...(!e.eco && nombrePerfil(e.nombre) ? { nombre: nombrePerfil(e.nombre) } : {}),
             ultimoMensajeAt: ahora(),
             ...(!e.eco ? { noLeidos: { increment: 1 } } : {}),
             ...(!e.eco && e.tipo === 'privado' && (!c.ultimoDelClienteAt || mensajeAt > c.ultimoDelClienteAt) ? { ultimoDelClienteAt: mensajeAt } : {}),
@@ -67,7 +87,8 @@ function crearWorker({ db, engine, transport, config, ahora = () => new Date(), 
             } : {}),
           } });
           await notificar(tx, c, e, clave);
-        });
+        // Tras esperar el bloqueo hay que leer los mensajes que otra recepción acaba de confirmar.
+        }, { isolationLevel: 'ReadCommitted' });
       } catch (error) {
         // Un choque en el alta de conversación puede ser de OTRO mensaje.
         // Solo confirmar un duplicado si este evento concreto ya está persistido.
@@ -137,6 +158,7 @@ function crearWorker({ db, engine, transport, config, ahora = () => new Date(), 
 
   async function procesar(t, lock) {
     let enviando = false;
+    let historialGuardado = false;
     const guardar = (data, comprobarRevision = false, turno = null) => db.$transaction(async (tx) => {
       // Todo cambio del trabajo comprueba y renueva la propiedad bajo el mismo bloqueo de BD.
       const propio = await tx.socialConversacion.updateMany({
@@ -147,13 +169,16 @@ function crearWorker({ db, engine, transport, config, ahora = () => new Date(), 
       await tx.socialTrabajo.update({ where: { id: t.id }, data });
       if (turno) {
         const actual = await tx.socialConversacion.findUnique({ where: { id: t.conversacionId } });
-        await tx.socialConversacion.update({ where: { id: t.conversacionId }, data: { historial: [...actual.historial, turno].slice(-20) } });
+        await tx.socialConversacion.update({ where: { id: t.conversacionId }, data: { historial: [...actual.historial, ...(Array.isArray(turno) ? turno : [turno])].slice(-20) } });
       }
       return true;
     });
     const finalizar = async (_t, estado, error = null) => {
-      const turno = estado === 'HUMANO' && t.autor === 'CLIENTE' && t.evento.tipo === 'privado' ? { rol: 'usuario', texto: t.texto } : null;
-      const terminado = await guardar({ estado, error }, false, turno);
+      const turno = estado === 'HUMANO' && !historialGuardado && !t.evento.rafaga?.historialIncluido && t.autor === 'CLIENTE' && t.evento.tipo === 'privado'
+        ? (t.evento.rafaga?.mensajes || [{ texto: t.texto }]).map((m) => ({ rol: 'usuario', texto: [m.adjunto, m.texto].filter(Boolean).join('\n') })) : null;
+      const terminado = await guardar({ estado, error,
+        ...(turno && t.evento.rafaga ? { evento: { ...t.evento, rafaga: { ...t.evento.rafaga, historialIncluido: true } } } : {}),
+      }, false, turno);
       if (terminado && estado === 'HUMANO') await db.socialConversacion.updateMany({ where: { id: t.conversacionId, queueLease: lock.lease }, data: { humano: true } });
       return terminado;
     };
@@ -174,7 +199,7 @@ function crearWorker({ db, engine, transport, config, ahora = () => new Date(), 
       // La IA redacta el comentario público junto con el privado; se guarda en el evento por si hay que reintentar.
       let aviso = e.avisoPublico || '';
       if (!texto && !soloAviso) {
-        if (!e.texto) {
+        if (!e.texto || e.adjunto || e.rafaga?.mensajes.some((m) => m.adjunto || !m.texto)) {
           await db.socialConversacion.update({ where: { id: c.id }, data: { humano: true, humanoHasta: null } });
           return await finalizar(t, 'HUMANO', 'Adjunto: necesita atención del equipo.');
         }
@@ -185,6 +210,7 @@ function crearWorker({ db, engine, transport, config, ahora = () => new Date(), 
         }
         const publicacion = comentarioDelCliente && transport.publicacion ? await transport.publicacion(e, config(e.canal)) : '';
         const r = await engine.atender({ ...e, ...(publicacion ? { publicacion } : {}), accion: e.tipo === 'privado' && solicitaPrueba(e.texto) ? 'prueba' : 'responder' });
+        historialGuardado = r.historialGuardado === true;
         if (!r.texto) return await finalizar(t, r.humano || r.estado === 'apagado' ? 'HUMANO' : 'IGNORADO');
         if (comentarioDelCliente && r.humano) return await finalizar(t, 'HUMANO', 'Comentario para revisar por el equipo.');
         texto = r.texto;

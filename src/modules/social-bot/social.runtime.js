@@ -11,7 +11,7 @@ const config = (canal) => ({
   token: canal === 'whatsapp' ? env.SOCIAL_META_WHATSAPP_TOKEN : env.SOCIAL_META_PAGE_TOKEN,
   version: env.SOCIAL_META_API_VERSION, facebookPageId: env.SOCIAL_META_FACEBOOK_PAGE_ID,
 });
-const worker = crearWorker({ db, engine, transport, config, notificar: push.encolar });
+const worker = crearWorker({ db, engine, transport, config, notificar: push.encolar, esperaMs: env.SOCIAL_BOT_ESPERA_MS });
 async function recibir(cuerpo) {
   const eventos = transport.extraerEventos(cuerpo, ids());
   await worker.recibir(eventos);

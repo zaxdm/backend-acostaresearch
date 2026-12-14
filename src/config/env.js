@@ -48,6 +48,7 @@ const schema = z.object({
   // Un productCode para todas las pruebas, o uno por interés: «humanizador:HUMANIZADOR_ACADEMICO,tesis:METODO_DE_TESIS_HUMANIZADOR».
   SOCIAL_BOT_TRIAL_PRODUCT: vacioComoAusente(z.string().max(200)),
   SOCIAL_BOT_MAX_DIARIO: z.coerce.number().int().positive().default(500),
+  SOCIAL_BOT_ESPERA_MS: z.coerce.number().int().positive().max(90000).default(20000),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(3000),
   API_PREFIX: z.string().startsWith('/').default('/api/v1'),

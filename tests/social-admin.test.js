@@ -56,7 +56,9 @@ async function preparar(t, { humano = false, clienteAt = new Date(), activo = tr
         // Las respuestas encoladas por el panel cuentan como PENDIENTE para la regla de «una privada por comentario».
         const todos = [...existentes, ...trabajos.map((j) => ({ estado: 'PENDIENTE', ...j }))];
         if (where.autor) return structuredClone(todos.filter((j) => j.autor === where.autor && (!where.estado?.in || where.estado.in.includes(j.estado))));
-        return structuredClone(existentes);
+        return structuredClone(existentes.filter((j) => (!where.conversacionId || j.conversacionId === where.conversacionId)
+          && (!where.estado?.not || j.estado !== where.estado.not)
+          && (!where.OR || where.OR.some((rama) => rama.autor ? j.autor === rama.autor : j.estado !== rama.estado.not))));
       },
     },
     socialPrueba: { async findUnique() { return null; } },
@@ -118,6 +120,22 @@ test('el estado devuelve configuración pública sin valores de secretos', async
   assert.equal(r.body.data.canales.find((c) => c.canal === 'whatsapp').configurado, false);
   assert.match(r.body.data.webhookUrl, /\/social-bot\/webhook$/);
   assert.doesNotMatch(JSON.stringify(r.body), /secreto-(gemini|meta|verificacion|pagina)-no-exponer/);
+});
+
+test('GET conversación conserva todos los clientes agrupados e ignora los ecos propios', async (t) => {
+  const existentes = ['Hola', 'Me sale 98%', '¿Llega a 15%?', '¿O menos?', 'Okok'].map((texto, i) => ({
+    id: `t${i}`, conversacionId: ID, autor: 'CLIENTE', texto,
+    estado: i < 4 ? 'IGNORADO' : 'ENVIADO', respuesta: i === 4 ? 'Te explico cómo funciona' : null,
+    createdAt: new Date(), updatedAt: new Date(), evento: { tipo: 'privado', evento: `m${i}` },
+  }));
+  existentes.push({ id: 'eco', conversacionId: ID, autor: 'ADMIN', texto: 'Eco de la respuesta', estado: 'IGNORADO', evento: { tipo: 'privado' } });
+  const p = await preparar(t, { existentes });
+  const r = await p.request(`/conversaciones/${ID}`);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.data.mensajes.filter((m) => m.autor === 'CLIENTE').map((m) => m.texto).sort(), existentes.slice(0, 5).map((m) => m.texto).sort());
+  assert.equal(r.body.data.mensajes.filter((m) => m.autor === 'BOT').length, 1);
+  assert.equal(r.body.data.mensajes.filter((m) => m.autor === 'ADMIN').length, 0);
+  assert.ok(r.body.data.mensajes.filter((m) => m.autor === 'CLIENTE').every((m) => m.envio === 'RECIBIDO'));
 });
 
 test('las altas y bajas de celulares heredan la autenticación y el rol ADMIN', async (t) => {

@@ -17,9 +17,10 @@ test('no acepta solicitudes sin secreto, con secreto incorrecto ni en otro forma
   assert.equal(autorizado('correcto', 'correcto'), false);
 });
 
-function preparar({ generar, enabled = true, envExtra = {} } = {}) {
+function preparar({ generar, enabled = true, envExtra = {}, tutoriales = [], fetchVideo = async () => { throw new Error('Fetch de video no simulado'); } } = {}) {
   let c; const eventos = new Map(); const pruebas = new Map(); const enlaces = [];
   const db = {
+    tutorial: { async findMany({ where }) { assert.equal(where.active, true); return tutoriales.filter((t) => t.active !== false); } },
     socialConversacion: {
       async upsert({ create }) { c ??= { id: 'c1', humano: false, lease: null, busyUntil: null, ...create }; return { ...c }; },
       async findUnique() { return { ...c }; },
@@ -46,7 +47,11 @@ function preparar({ generar, enabled = true, envExtra = {} } = {}) {
   let llamadas = 0; let pedido;
   const mocks = {
     '../../config/env': env, '../../lib/prisma': db,
-    '../../lib/gemini': { generarConRespaldo: async (o) => { llamadas++; pedido = o; return generar ? generar() : { texto: 'Hola, ¿en qué puedo ayudarte?' }; } },
+    '../../lib/gemini': { generarConRespaldo: async (o) => { llamadas++; pedido = o; return generar ? generar(o) : { texto: 'Hola, ¿en qué puedo ayudarte?' }; } },
+    './social.videos': {
+      crearVideos: (opciones) => require('../src/modules/social-bot/social.videos').crearVideos({ ...opciones, fetchImpl: fetchVideo }),
+      pideVideo: (texto) => require('../src/modules/social-bot/social.videos').pideVideo(texto),
+    },
     '../licensing/license.service': { contratoDelProducto: async () => ({ planId: 'p1' }) },
     '../asistente/asistente.service': { preciosVigentes: async () => ({ planes: [] }) },
   };
@@ -57,6 +62,88 @@ function preparar({ generar, enabled = true, envExtra = {} } = {}) {
   return { service: module.exports, pruebas, enlaces, llamadas: () => llamadas, pedido: () => pedido, c: () => c };
 }
 const base = { canal: 'instagram', cuenta: 'acosta', contacto: '123', evento: 'e1', texto: 'Hola', tipo: 'privado', accion: 'responder' };
+const videoTutorial = (titulo, videoUrl, productos = 'humanizador') => ({ titulo, videoUrl, productos, active: true, apartado: 'producto', orden: 1, createdAt: new Date('2026-01-01') });
+
+test('video 404: el bot omite el eliminado y manda el siguiente tutorial del producto', async () => {
+  const muerto = 'https://www.youtube.com/watch?v=bDs9JrQCG5U';
+  const vivo = 'https://youtu.be/IAEJzuXsgUw';
+  const comprobados = [];
+  const p = preparar({ tutoriales: [videoTutorial('Humanizador Académico en ChatGPT', muerto), videoTutorial('Humanizador Académico en Claude', vivo)],
+    fetchVideo: async (url) => { comprobados.push(url); return { status: url.includes('bDs9JrQCG5U') ? 404 : 200 }; },
+    generar: ({ sistema }) => ({ texto: `El Humanizador reescribe tu Word. ${sistema.includes(vivo) ? vivo : muerto}` }),
+  });
+  const r = await p.service.atender({ ...base, texto: 'Quiero información del Humanizador Académico' });
+  assert.ok(r.texto.includes(vivo)); assert.doesNotMatch(r.texto, /bDs9JrQCG5U/);
+  assert.equal(comprobados.length, 2); assert.equal(r.humano, false);
+});
+
+test('producto sin video: responde sin enlace ni marcador VIDEO DEMOSTRATIVO', async () => {
+  const p = preparar({ generar: () => ({ texto: 'Te guía paso a paso con tu informe. 🎥 VIDEO DEMOSTRATIVO: ¿Te ayudo con la compra?' }) });
+  const r = await p.service.atender({ ...base, texto: 'Necesito información de Informes' });
+  assert.doesNotMatch(r.texto, /https?:|VIDEO DEMOSTRATIVO|🎥/);
+  assert.equal(r.humano, false);
+});
+
+test('al editar Tutoriales cambian tanto el prompt como los enlaces permitidos', async () => {
+  const anterior = 'https://youtu.be/IAEJzuXsgUw';
+  const nuevo = 'https://youtu.be/omT_c53FQNM';
+  const tutoriales = [videoTutorial('Humanizador Académico en ChatGPT', anterior)];
+  let forzarAnterior = false;
+  const p = preparar({ tutoriales, fetchVideo: async () => ({ status: 200 }),
+    generar: ({ sistema }) => ({ texto: `El Humanizador reescribe tu Word. ${forzarAnterior ? anterior : sistema.includes(nuevo) ? nuevo : anterior}` }),
+  });
+  const d = { ...base, texto: 'Información del Humanizador Académico' };
+  assert.ok((await p.service.atender(d)).texto.includes(anterior));
+  tutoriales[0].videoUrl = nuevo;
+  assert.ok((await p.service.atender({ ...d, evento: 'editado' })).texto.includes(nuevo));
+  assert.ok(!p.pedido().sistema.includes(anterior));
+  forzarAnterior = true;
+  assert.ok(!(await p.service.atender({ ...d, evento: 'url-obsoleta' })).texto.includes(anterior));
+});
+
+test('«Puedes enviarme video disponible» devuelve el del producto del historial', async () => {
+  const url = 'https://youtu.be/IAEJzuXsgUw';
+  const p = preparar({ tutoriales: [videoTutorial('Humanizador Académico en ChatGPT', url), videoTutorial('Empieza tu tesis en ChatGPT', 'https://youtu.be/omT_c53FQNM', 'tesis')],
+    fetchVideo: async () => ({ status: 200 }), generar: () => ({ texto: 'El Humanizador Académico reescribe tu Word.' }),
+  });
+  await p.service.atender({ ...base, texto: 'Necesito el Humanizador Académico' });
+  const r = await p.service.atender({ ...base, evento: 'otro-video', texto: 'Puedes enviarme video disponible' });
+  assert.ok(r.texto.includes(url)); assert.doesNotMatch(r.texto, /omT_c53FQNM/);
+});
+
+test('el bot no envía el video de otro producto aunque la IA lo escriba', async () => {
+  const humanizador = 'https://youtu.be/IAEJzuXsgUw';
+  const tesis = 'https://youtu.be/omT_c53FQNM';
+  const p = preparar({ tutoriales: [videoTutorial('Humanizador Académico en ChatGPT', humanizador), videoTutorial('Empieza tu tesis en ChatGPT', tesis, 'tesis')],
+    fetchVideo: async () => ({ status: 200 }), generar: () => ({ texto: `Mira este video de tesis: ${tesis}` }),
+  });
+  const r = await p.service.atender({ ...base, texto: 'Necesito información del Humanizador Académico' });
+  assert.doesNotMatch(r.texto, /omT_c53FQNM/); assert.ok(!p.pedido().sistema.includes(tesis));
+});
+
+test('comentarios: el video vigente procede del producto de la publicación y no sale en público', async () => {
+  const url = 'https://youtu.be/omT_c53FQNM';
+  const p = preparar({ tutoriales: [videoTutorial('Empieza tu tesis en ChatGPT', url, 'tesis')], fetchVideo: async () => ({ status: 200 }),
+    generar: () => ({ texto: `El Método de Tesis te guía. ${url}\n[[PUBLICO]] ¡Te escribimos por privado!` }),
+  });
+  const r = await p.service.atender({ ...base, tipo: 'comentario', texto: 'SKILL', publicacion: 'Empieza tu tesis con el Método de Tesis' });
+  assert.ok(r.texto.includes(url)); assert.doesNotMatch(r.publico, /https?:/); assert.ok(p.pedido().sistema.includes(url));
+});
+
+test('pedir otro video no evita [[PERSONA]] por un mensaje anterior de la ráfaga', async () => {
+  const p = preparar({ generar: () => ({ texto: '[[PERSONA]]' }) });
+  const r = await p.service.atender({ ...base, texto: 'Puedes enviarme video disponible', rafaga: { mensajes: [
+    { texto: 'Benicio, tenemos pendiente mi acceso del Humanizador' }, { texto: 'Puedes enviarme video disponible' },
+  ] } });
+  assert.equal(r.texto, ''); assert.equal(r.humano, true);
+});
+
+test('al pedir video de un producto sin tutorial responde sin enlaces y sin ofrecer otro producto', async () => {
+  const p = preparar({ generar: () => ({ texto: 'Te guía con el informe.' }) });
+  const r = await p.service.atender({ ...base, texto: 'Envíame el video de Informes' });
+  assert.match(r.texto, /no tenemos un video disponible/);
+  assert.doesNotMatch(r.texto, /https?:|VIDEO DEMOSTRATIVO|tesis/i);
+});
 
 test('rechaza duraciones, productos y campos que el cliente no puede elegir', () => {
   assert.equal(mensaje.safeParse({ ...base, accessMinutes: 0 }).success, false);
@@ -242,6 +329,26 @@ test('«ok» a una pregunta del bot sí se contesta; «gracias, y cuánto cuesta
   assert.equal(noNecesitaRespuesta('si', ''), false);
   assert.equal(noNecesitaRespuesta('gracias, y cuánto cuesta?', ''), false);
   assert.equal(noNecesitaRespuesta('benicio buen dia enviame el codigo', ''), false);
+});
+test('«Okok» tras pedir el Word no responde ni gasta IA; «ok» a la oferta de compra sí', async () => {
+  for (const previo of ['Envíame tu Word…', '¿Me envías tu Word?', 'Para pedir la prueba escribe «Quiero probar gratis». Envíame tu Word.']) {
+    const p = preparar({ generar: () => ({ texto: previo }) });
+    await p.service.atender(base);
+    const r = await p.service.atender({ ...base, evento: 'acuse', texto: 'Okok' });
+    assert.equal(r.texto, ''); assert.equal(p.llamadas(), 1); assert.equal(p.enlaces.length, 0);
+    assert.equal(p.c().historial.filter((m) => m.rol === 'asistente').length, 1);
+  }
+  const p = preparar({ generar: () => ({ texto: '¿Te ayudo con la compra?' }) });
+  await p.service.atender(base);
+  assert.ok((await p.service.atender({ ...base, evento: 'acuse', texto: 'ok' })).texto);
+  assert.equal(p.llamadas(), 2);
+});
+test('una ráfaga solo de acuses no se contesta aunque haya varios turnos de usuario', async () => {
+  const p = preparar({ generar: () => ({ texto: 'Envíame tu Word…' }) });
+  await p.service.atender(base);
+  const r = await p.service.atender({ ...base, evento: 'acuse', texto: 'dale', rafaga: { mensajes: [{ texto: 'Okok' }, { texto: 'dale' }] } });
+  assert.equal(r.texto, ''); assert.equal(p.llamadas(), 1);
+  assert.deepEqual(Array.from(p.c().historial.slice(-2), (m) => m.texto), ['Okok', 'dale']);
 });
 test('la IA puede callar con [[NADA]] y pasar en silencio al equipo con [[PERSONA]] solo', async () => {
   const a = preparar({ generar: () => ({ texto: '[[NADA]]' }) });

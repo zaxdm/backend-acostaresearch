@@ -1,6 +1,9 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
 const { crearWorker } = require('../src/modules/social-bot/social.worker');
 const { limitarTexto } = require('../src/modules/social-bot/social.worker');
 
@@ -26,6 +29,7 @@ function coincide(registro, where = {}) {
     if (wanted && typeof wanted === 'object') {
       return Object.entries(wanted).every(([op, bound]) => {
         if (op === 'in') return bound.includes(value);
+        if (op === 'not') return value !== bound;
         if (op === 'lt') return value !== null && value < bound;
         if (op === 'lte') return value !== null && value <= bound;
         if (op === 'gt') return value !== null && value > bound;
@@ -41,7 +45,8 @@ function aplicar(registro, data) {
       ? (registro[key] || 0) + value.increment : copy(value);
   }
 }
-function preparar({ enviar, pensar, clienteAt = NOW, humano = false } = {}) {
+function preparar({ enviar, pensar, generar, clienteAt = NOW, humano = false, motorReal = false, esperaMs = 20000 } = {}) {
+  let reloj = new Date(NOW);
   const conversaciones = [{
     id: 'c1', clave: 'contacto', canal: 'instagram', cuenta: 'ig1', contacto: 'persona1',
     nombre: '', historial: [], humano, noLeidos: 0, revision: 0,
@@ -51,15 +56,25 @@ function preparar({ enviar, pensar, clienteAt = NOW, humano = false } = {}) {
   const tabla = (datos, idPrefix) => ({
     async findUnique({ where }) { return copy(datos.find((r) => coincide(r, where)) || null); },
     async findFirst({ where }) { return copy(datos.find((r) => coincide(r, where)) || null); },
-    async findMany({ where }) { return copy(datos.filter((r) => coincide(r, where))); },
+    async findMany({ where, orderBy = [], take } = {}) {
+      const orden = Array.isArray(orderBy) ? orderBy : [orderBy];
+      const filas = datos.filter((r) => coincide(r, where)).sort((a, b) => {
+        for (const o of orden) for (const [k, direccion] of Object.entries(o)) {
+          if (a[k] < b[k]) return direccion === 'asc' ? -1 : 1;
+          if (a[k] > b[k]) return direccion === 'asc' ? 1 : -1;
+        }
+        return 0;
+      });
+      return copy(take === undefined ? filas : filas.slice(0, take));
+    },
     async upsert({ where, create, update }) {
       let row = datos.find((r) => coincide(r, where));
-      if (!row) { row = { id: `${idPrefix}${datos.length + 1}`, humano: false, revision: 0, noLeidos: 0, ultimoDelClienteAt: null, ...copy(create) }; datos.push(row); }
+      if (!row) { row = { id: `${idPrefix}${datos.length + 1}`, humano: false, revision: 0, noLeidos: 0, ultimoDelClienteAt: null, queueLease: null, queueUntil: null, lease: null, busyUntil: null, ...copy(create) }; datos.push(row); }
       else aplicar(row, update);
       return copy(row);
     },
     async create({ data }) {
-      const row = { id: `${idPrefix}${datos.length + 1}`, intentos: 0, proximoAt: NOW, createdAt: NOW, ...copy(data) };
+      const row = { id: `${idPrefix}${datos.length + 1}`, intentos: 0, respuesta: null, proximoAt: new Date(reloj), createdAt: new Date(reloj), ...copy(data) };
       datos.push(row); return copy(row);
     },
     async update({ where, data }) {
@@ -72,18 +87,34 @@ function preparar({ enviar, pensar, clienteAt = NOW, humano = false } = {}) {
       matches.forEach((r) => aplicar(r, data)); return { count: matches.length };
     },
   });
-  const db = { socialConversacion: tabla(conversaciones, 'c'), socialTrabajo: tabla(trabajos, 't') };
+  const db = { socialConversacion: tabla(conversaciones, 'c'), socialTrabajo: tabla(trabajos, 't'), socialEvento: tabla([], 'e'), socialContactoGuardado: { findUnique: async () => null }, tutorial: { findMany: async () => [] } };
   db.$transaction = (fn) => fn(db);
   let envios = 0; let pensamientos = 0;
+  const pedidos = [];
+  let motor;
+  if (motorReal) {
+    const filename = path.resolve(__dirname, '../src/modules/social-bot/social.service.js');
+    const localRequire = require('node:module').createRequire(filename);
+    const module = { exports: {} };
+    const mocks = {
+      '../../config/env': { SOCIAL_BOT_ENABLED: true, SOCIAL_BOT_API_KEY: 'test', SOCIAL_BOT_MAX_DIARIO: 500, APP_URL: 'https://example.com' },
+      '../../lib/prisma': db,
+      '../../lib/gemini': { generarConRespaldo: async (pedido) => { pedidos.push(copy(pedido)); return generar ? generar(pedido) : { texto: 'Respuesta de prueba' }; } },
+      '../licensing/license.service': {},
+      '../asistente/asistente.service': { preciosVigentes: async () => ({ planes: [] }) },
+    };
+    vm.runInNewContext(fs.readFileSync(filename, 'utf8'), { module, exports: module.exports, require: (id) => mocks[id] ?? localRequire(id), Date });
+    motor = module.exports;
+  }
   const worker = crearWorker({
-    db, config: () => ({ token: 'falso' }), ahora: () => new Date(NOW),
+    db, config: () => ({ token: 'falso' }), ahora: () => new Date(reloj), esperaMs,
     transport: { async enviar(e, texto) { envios++; return enviar ? enviar(e, texto) : 'meta1'; } },
-    engine: { async atender(e) { pensamientos++; return pensar ? pensar(e, conversaciones[0]) : { texto: 'Respuesta de prueba' }; } },
+    engine: { async atender(e) { pensamientos++; return motor ? motor.atender(e) : pensar ? pensar(e, conversaciones[0]) : { texto: 'Respuesta de prueba' }; } },
   });
   const evento = { canal: 'instagram', cuenta: 'ig1', contacto: 'persona1', evento: 'mid1', tipo: 'privado', texto: 'Hola', timestamp: NOW.toISOString(), eco: false };
   const trabajo = { id: 't1', clave: 'evento1', conversacionId: 'c1', autor: 'CLIENTE', evento, texto: 'Hola', respuesta: null, estado: 'PROCESANDO', intentos: 0, revision: 0, createdAt: NOW, proximoAt: NOW };
   trabajos.push(trabajo);
-  return { worker, conversaciones, trabajos, evento, trabajo, db, envios: () => envios, pensamientos: () => pensamientos,
+  return { worker, conversaciones, trabajos, evento, trabajo, db, pedidos, avanzar: (ms) => { reloj = new Date(reloj.getTime() + ms); }, envios: () => envios, pensamientos: () => pensamientos,
     lock: () => ({ lease: 'lease1', c: copy(conversaciones[0]) }) };
 }
 
@@ -375,4 +406,129 @@ test('el adjunto se guarda con su nombre y no como «Adjunto no procesado»', as
   const p = preparar();
   await p.worker.recibir([{ ...p.evento, evento: 'mid-foto', texto: '', adjunto: '📷 Foto: mi pago' }]);
   assert.equal(p.trabajos.at(-1).texto, '📷 Foto: mi pago');
+});
+
+function paraRafagas({ canal = 'instagram', ...opciones } = {}) {
+  const p = preparar({ motorReal: true, ...opciones });
+  p.trabajos.length = 0; p.conversaciones.length = 0;
+  p.evento.canal = canal;
+  let numero = 0;
+  p.recibir = (texto, extra = {}) => p.worker.recibir([{ ...p.evento, evento: `rafaga-${++numero}`, texto, ...extra }]);
+  return p;
+}
+
+for (const canal of ['whatsapp', 'facebook', 'instagram']) test(`${canal}: 5 mensajes en 90 s, una respuesta al último con los 5 en el historial real de la IA`, async () => {
+  const p = paraRafagas({ canal });
+  const textos = ['Hola, necesito asesoría de tesis', 'Me sale 98% de IA', '¿Puede llegar a 15%?', '¿O menos?', 'Okok'];
+  for (const texto of textos) {
+    await p.recibir(texto);
+    await p.worker.pasar();
+    p.avanzar(18000);
+  }
+  assert.equal(p.envios(), 0);
+  await p.worker.pasar(); // 90 s: el tope vence antes de los 20 s del último mensaje.
+  assert.equal(p.envios(), 1); assert.equal(p.pedidos.length, 1);
+  assert.deepEqual(p.pedidos[0].mensajes.map((m) => m.texto), textos);
+  assert.deepEqual(p.conversaciones[0].historial.filter((m) => m.rol === 'usuario').map((m) => m.texto), textos);
+  assert.equal(p.trabajos.at(-1).estado, 'ENVIADO');
+  assert.equal(p.trabajos.filter((t) => t.estado === 'IGNORADO').length, 4);
+  await p.worker.pasar(); assert.equal(p.envios(), 1);
+});
+
+test('mensajes separados por más de la espera reciben dos respuestas', async () => {
+  const p = paraRafagas();
+  await p.recibir('Necesito información'); await p.worker.pasar();
+  assert.equal(p.envios(), 0);
+  p.avanzar(20000); await p.worker.pasar(); assert.equal(p.envios(), 1);
+  p.avanzar(1000); await p.recibir('¿Cuánto cuesta?'); await p.worker.pasar();
+  assert.equal(p.envios(), 1);
+  p.avanzar(20000); await p.worker.pasar(); assert.equal(p.envios(), 2);
+});
+
+test('un mensaje reinicia la espera y sobrevive a la recreación del worker', async () => {
+  const p = paraRafagas();
+  await p.recibir('Necesito información'); p.avanzar(19000);
+  await p.recibir('¿Sobre tesis?'); p.avanzar(1000); await p.worker.pasar();
+  assert.equal(p.envios(), 0);
+  p.avanzar(19000);
+  let enviado;
+  const otro = crearWorker({ db: p.db, config: () => ({}), ahora: () => new Date(NOW.getTime() + 39000),
+    engine: { atender: async (e) => { enviado = e; return { texto: 'Info' }; } }, transport: { enviar: async () => 'meta' } });
+  await otro.pasar();
+  assert.equal(p.trabajos.at(-1).estado, 'ENVIADO');
+  assert.equal(enviado.evento, 'rafaga-2');
+});
+
+test('eco del equipo durante la espera pausa la ráfaga y conserva los mensajes del cliente', async () => {
+  const p = paraRafagas();
+  await p.recibir('Necesito información'); await p.worker.pasar();
+  p.avanzar(5000); await p.recibir('¿Cuánto cuesta?'); await p.worker.pasar();
+  p.avanzar(5000); await p.recibir('Te atiendo yo', { eco: true });
+  p.avanzar(20000); await p.worker.pasar();
+  assert.equal(p.envios(), 0); assert.equal(p.pedidos.length, 0);
+  assert.equal(p.conversaciones[0].humano, true);
+  assert.deepEqual(p.conversaciones[0].historial.filter((m) => m.rol === 'usuario').map((m) => m.texto), ['Necesito información', '¿Cuánto cuesta?']);
+  p.avanzar(2 * 3600000); await p.worker.pasar();
+  assert.equal(p.envios(), 0, 'el equipo ya escribió el último mensaje');
+  assert.deepEqual(p.conversaciones[0].historial.filter((m) => m.rol === 'usuario').map((m) => m.texto), ['Necesito información', '¿Cuánto cuesta?']);
+});
+
+test('devolverAlBot reencola la ráfaga pendiente y conserva cada turno una vez', async () => {
+  const p = paraRafagas();
+  await p.recibir('Necesito información'); p.avanzar(4000); await p.recibir('¿Cuánto cuesta?');
+  Object.assign(p.conversaciones[0], { humano: true, humanoHasta: new Date(NOW.getTime() + 2 * 3600000), revision: 1 });
+  p.avanzar(20000); await p.worker.pasar();
+  assert.equal(p.envios(), 0); assert.equal(p.trabajos.at(-1).estado, 'HUMANO');
+  p.avanzar(2 * 3600000); await p.worker.pasar();
+  assert.equal(p.envios(), 1); assert.equal(p.trabajos.at(-1).estado, 'ENVIADO');
+  assert.deepEqual(p.pedidos[0].mensajes.map((m) => m.texto), ['Necesito información', '¿Cuánto cuesta?']);
+  assert.deepEqual(p.conversaciones[0].historial.filter((m) => m.rol === 'usuario').map((m) => m.texto), ['Necesito información', '¿Cuánto cuesta?']);
+});
+
+test('[[PERSONA]] por un mensaje anterior de la ráfaga deriva sin responder ni duplicar el historial', async () => {
+  const p = paraRafagas({ generar: (pedido) => {
+    assert.match(pedido.mensajes[0].texto, /Benicio/);
+    return { texto: '[[PERSONA]]' };
+  } });
+  await p.recibir('Benicio, envíame el código que quedamos');
+  p.avanzar(4000); await p.recibir('Okok');
+  p.avanzar(20000); await p.worker.pasar();
+  assert.equal(p.envios(), 0); assert.equal(p.pedidos.length, 1);
+  assert.equal(p.conversaciones[0].humano, true); assert.equal(p.conversaciones[0].humanoHasta, null);
+  assert.equal(p.trabajos.at(-1).estado, 'HUMANO');
+  assert.equal(p.conversaciones[0].historial.filter((m) => m.rol === 'usuario').length, 2);
+});
+
+test('un adjunto anterior, incluso con pie, deriva toda la ráfaga al equipo', async () => {
+  const p = paraRafagas();
+  await p.recibir('Mi pago', { adjunto: '📷 Foto', media: { id: 'foto' } });
+  p.avanzar(4000); await p.recibir('¿Lo revisas?');
+  p.avanzar(20000); await p.worker.pasar();
+  assert.equal(p.envios(), 0); assert.equal(p.pedidos.length, 0);
+  assert.equal(p.conversaciones[0].humano, true); assert.equal(p.conversaciones[0].humanoHasta, null);
+  assert.equal(p.trabajos.at(-1).estado, 'HUMANO');
+});
+
+test('un reintento con proximoAt se mantiene separado de la nueva ráfaga', async () => {
+  const p = paraRafagas();
+  await p.recibir('Necesito información');
+  Object.assign(p.trabajos[0], { intentos: 1, proximoAt: new Date(NOW.getTime() + 60000) });
+  p.avanzar(5000); await p.recibir('¿Cuánto cuesta?');
+  assert.equal(p.trabajos[0].estado, 'PENDIENTE');
+  assert.equal(p.trabajos[0].proximoAt.getTime(), NOW.getTime() + 60000);
+});
+
+test('los comentarios públicos se procesan sin espera', async () => {
+  const p = paraRafagas();
+  await p.recibir('Info', { tipo: 'comentario', comentarioId: 'comentario' });
+  await p.worker.pasar(); assert.equal(p.envios(), 2);
+});
+
+test('la espera es configurable y no agrupa clientes ni canales distintos', async () => {
+  const p = paraRafagas({ esperaMs: 3000 });
+  await p.recibir('Necesito información');
+  await p.recibir('¿Precio?', { contacto: 'otra-persona' });
+  await p.recibir('¿Precio?', { canal: 'facebook' });
+  await p.worker.pasar(); assert.equal(p.envios(), 0);
+  p.avanzar(3000); await p.worker.pasar(); assert.equal(p.envios(), 3);
 });

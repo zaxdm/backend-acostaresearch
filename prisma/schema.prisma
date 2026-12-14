@@ -71,6 +71,8 @@ model SocialConversacion {
   resultadoAt DateTime? @db.DateTime(3)
   trabajos SocialTrabajo[]
   @@index([ultimoMensajeAt])
+  @@index([canal, ultimoMensajeAt, id])
+  @@index([updatedAt])
   @@index([humano, humanoHasta])
 }
 
@@ -93,6 +95,8 @@ model SocialTrabajo {
   updatedAt DateTime @updatedAt
   @@index([estado, proximoAt])
   @@index([conversacionId, createdAt])
+  @@index([conversacionId, createdAt, id])
+  @@index([updatedAt])
   @@index([metaId])
 }
 

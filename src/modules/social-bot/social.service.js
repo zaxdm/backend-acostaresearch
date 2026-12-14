@@ -10,6 +10,10 @@ const { crearTopeDiario } = require('../asistente/asistente.tope');
 const { sistema } = require('./social.prompt');
 const { solicitaPrueba } = require('./social.schema');
 const { limpiarTexto, limpiarAviso, noNecesitaRespuesta } = require('./social.text');
+const { crearVideos, pideVideo } = require('./social.videos');
+const videosBot = crearVideos({ listar: () => prisma.tutorial.findMany({
+  where: { active: true }, orderBy: [{ orden: 'asc' }, { createdAt: 'asc' }],
+}) });
 const hash = (...partes) => createHash('sha256').update(JSON.stringify(partes)).digest('hex');
 const identidad = (d) => hash(d.canal, d.cuenta, d.contacto);
 const tope = crearTopeDiario(env.SOCIAL_BOT_MAX_DIARIO);
@@ -67,7 +71,7 @@ function pedidoComentario(d) {
   // En Instagram llega el usuario (@algo), no el nombre: mejor no usarlo como saludo.
   const quien = d.canal === 'facebook' && d.nombre ? `Se llama «${String(d.nombre).slice(0, 60)}»: puedes saludarla por su primer nombre. ` : '';
   return `[Comentario público] La persona comentó «${d.texto}» en nuestra publicación${post}. `
-    + 'Escríbele por mensaje privado el primer mensaje de venta (paso 1, sin precio) del producto del que trata la publicación: una frase, el video y la pregunta, máximo 30 palabras sin contar el enlace. '
+    + 'Escríbele por mensaje privado el primer mensaje de venta (paso 1, sin precio) del producto del que trata la publicación: una frase, el video solo si figura en la lista vigente y la pregunta, máximo 30 palabras sin contar el enlace. '
     + 'Empieza directo con el mensaje, sin etiquetas como «Mensaje privado:». '
     + 'Si el comentario no pide información ni muestra interés (una queja, un insulto, algo personal o sin relación), responde solo [[PERSONA]]. '
     + 'Después del mensaje privado, en una línea aparte, escribe [[PUBLICO]] y la respuesta que quedará en público bajo su comentario: '
@@ -100,6 +104,11 @@ async function atender(d) {
     const actual = await prisma.socialConversacion.findUnique({ where: { id: c.id } });
     const repetido = await prisma.socialEvento.findUnique({ where: { clave: claveEvento } });
     if (repetido) return repetido.respuesta;
+    // El worker conserva cada mensaje de la ráfaga, aunque solo encola respuesta al último.
+    const mensajes = d.tipo === 'privado' && d.rafaga ? d.rafaga.mensajes : [{ texto: d.texto }];
+    const turnos = d.rafaga?.historialIncluido ? [] : mensajes.map((m) => ({ rol: 'usuario', texto: m.texto }));
+    const textoRafaga = mensajes.map((m) => m.texto).join('\n');
+    const ultimoDelBot = [...actual.historial].reverse().find((x) => x.rol === 'asistente')?.texto;
     let respuesta;
     let contrato;
     let prueba;
@@ -107,38 +116,46 @@ async function atender(d) {
       if (!iaConfigurada()) throw new ConflictError('Falta configurar la IA del bot.');
       if (!tope.intentar()) throw new ConflictError('Se alcanzó el límite diario del bot.');
       const { planes } = await asistente.preciosVigentes();
+      const videos = await videosBot.paraContexto([{ texto: d.publicacion }, { texto: d.texto }]);
       const generado = await generarConRespaldo({
         modelos: modelosDelBot(), clave: env.SOCIAL_BOT_API_KEY, claveAnthropic: env.SOCIAL_BOT_ANTHROPIC_KEY,
-        sistema: sistema({ planes, appUrl: env.APP_URL, pruebas: false }),
+        sistema: sistema({ planes, appUrl: env.APP_URL, pruebas: false, videos: videos.videos }),
         mensajes: [{ rol: 'usuario', texto: pedidoComentario(d) }], maxTokens: 600,
       });
       const [crudo, publico = ''] = generado.texto.split('[[PUBLICO]]');
       // Gemini a veces rotulaba «Mensaje privado:» (11-dic-2026); eso no se le envía al cliente.
       const privado = crudo.replace(/^\s*\**\s*mensaje privado\s*\**\s*:\s*\**/i, '');
-      const limpio = limpiarTexto(privado, env.APP_URL);
+      const limpio = limpiarTexto(privado, env.APP_URL, videos.permitidos);
       const humano = !limpio.nada && (limpio.humano || !limpio.texto || generado.texto.includes('[[PERSONA]]'));
       respuesta = resultado(limpio.texto.slice(0, 4000), { humano, estado: 'comentario', publico: humano ? '' : limpiarAviso(publico) });
+    } else if (mensajes.every((m) => noNecesitaRespuesta(m.texto, ultimoDelBot))) {
+      // También antes de aceptar una prueba: un acuse a «envíame tu Word» no la activa.
+      respuesta = resultado('', { estado: 'silencio' });
     // Sin producto de prueba configurado, quien la pide recibe respuesta normal y pasa al equipo (11-dic-2026).
-    } else if (productosDePrueba() && (d.accion === 'prueba' || aceptaInvitacion(actual.historial, d.texto))) {
-      if (!solicitaPrueba(d.texto) && !aceptaInvitacion(actual.historial, d.texto)) throw new ValidationError('La persona debe solicitar la prueba explícitamente.');
-      prueba = productoDePrueba(actual.historial, d.texto);
+    } else if (productosDePrueba() && (d.accion === 'prueba' || (d.rafaga && solicitaPrueba(textoRafaga)) || aceptaInvitacion(actual.historial, textoRafaga))) {
+      if (!solicitaPrueba(textoRafaga) && !aceptaInvitacion(actual.historial, textoRafaga)) throw new ValidationError('La persona debe solicitar la prueba explícitamente.');
+      prueba = productoDePrueba(actual.historial, textoRafaga);
       if (!prueba) throw new ConflictError('No hay un producto de prueba configurado.');
       contrato = await contratoDelProducto(prueba.codigo);
       if (!contrato.planId) throw new ConflictError('El producto de prueba no está activo.');
-    } else if (noNecesitaRespuesta(d.texto, [...actual.historial].reverse().find((x) => x.rol === 'asistente')?.texto)) {
-      // «Gracias», «ok», un emoji: no se contesta ni se gasta IA (11-dic-2026).
-      respuesta = resultado('', { estado: 'silencio' });
     } else {
       if (!iaConfigurada()) throw new ConflictError('Falta configurar la IA del bot.');
       if (!tope.intentar()) throw new ConflictError('Se alcanzó el límite diario del bot.');
       const { planes } = await asistente.preciosVigentes();
+      const videos = await videosBot.paraContexto([...actual.historial, ...turnos]);
       const generado = await generarConRespaldo({
         modelos: modelosDelBot(), clave: env.SOCIAL_BOT_API_KEY, claveAnthropic: env.SOCIAL_BOT_ANTHROPIC_KEY,
-        sistema: sistema({ planes, appUrl: env.APP_URL, pruebas: Boolean(env.SOCIAL_BOT_TRIAL_PRODUCT) }),
-        mensajes: [...actual.historial, { rol: 'usuario', texto: d.texto }], maxTokens: 600,
+        sistema: sistema({ planes, appUrl: env.APP_URL, pruebas: Boolean(env.SOCIAL_BOT_TRIAL_PRODUCT), videos: videos.videos }),
+        mensajes: [...actual.historial, ...turnos], maxTokens: 600,
       });
       // El modelo nunca puede entregar por su cuenta un enlace de prueba.
-      const limpio = limpiarTexto(generado.texto, env.APP_URL);
+      // Pedir otro video entrega el vigente, conservando primero las derivaciones de la IA.
+      const texto = pideVideo(textoRafaga) && !/\[\[(?:PERSONA|NADA)\]\]/.test(generado.texto)
+        ? !videos.producto ? '¿De qué producto necesitas el video?'
+          : videos.videos[videos.producto] ? `Aquí tienes el video disponible:\n${videos.videos[videos.producto]}`
+            : 'Por ahora no tenemos un video disponible de ese producto. ¿En qué te ayudo?'
+        : generado.texto;
+      const limpio = limpiarTexto(texto, env.APP_URL, videos.permitidos);
       respuesta = resultado(limpio.texto.slice(0, 4000), { humano: limpio.humano, estado: 'respondido' });
       // [[NADA]]: no necesita respuesta. Solo [[PERSONA]]: alguien que ya nos conoce; pasa al equipo sin que el bot hable.
       if (limpio.nada) respuesta = resultado('', { estado: 'silencio' });
@@ -170,9 +187,10 @@ async function atender(d) {
           respuesta = resultado(`Aquí tienes tu prueba gratuita${de}: 20 minutos y hasta 5 consultas. El tiempo empieza ahora 👇\n${url}`, { pruebaUrl: url, estado: 'prueba_creada' });
         }
       }
-      const historial = [...actual.historial, { rol: 'usuario', texto: d.texto }, ...(respuesta.texto ? [{ rol: 'asistente', texto: respuesta.texto }] : [])].slice(-20);
+      const historial = [...actual.historial, ...turnos, ...(respuesta.texto ? [{ rol: 'asistente', texto: respuesta.texto }] : [])].slice(-20);
       // Si el bot la deriva (pago, queja), queda con el equipo sin plazo: no vuelve sola al bot.
       await tx.socialConversacion.update({ where: { id: c.id }, data: { historial, humano: respuesta.humano, ...(respuesta.humano ? { humanoHasta: null } : {}), lease: null, busyUntil: null } });
+      respuesta = { ...respuesta, historialGuardado: true };
       await tx.socialEvento.create({ data: { clave: claveEvento, respuesta } });
       return respuesta;
     });
@@ -204,7 +222,7 @@ async function purgar() {
 async function sugerir(conversacionId) {
   if (!iaConfigurada()) throw new ConflictError('Falta configurar la IA del bot.');
   const trabajos = await prisma.socialTrabajo.findMany({
-    where: { conversacionId, estado: { not: 'IGNORADO' } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 30,
+    where: { conversacionId, OR: [{ estado: { not: 'IGNORADO' } }, { autor: 'CLIENTE' }] }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 30,
   });
   const turnos = [];
   const sumar = (rol, texto) => {
@@ -222,14 +240,15 @@ async function sugerir(conversacionId) {
   if (turnos[turnos.length - 1].rol === 'asistente') turnos.push({ rol: 'usuario', texto: '(El cliente todavía no contesta. Propón un mensaje corto para retomar la conversación.)' });
   if (!tope.intentar()) throw new ConflictError('Se alcanzó el límite diario del bot.');
   const { planes } = await asistente.preciosVigentes();
+  const videos = await videosBot.paraContexto(turnos);
   const generado = await generarConRespaldo({
     modelos: modelosDelBot(), clave: env.SOCIAL_BOT_API_KEY, claveAnthropic: env.SOCIAL_BOT_ANTHROPIC_KEY,
-    sistema: `${sistema({ planes, appUrl: env.APP_URL, pruebas: false })}
+    sistema: `${sistema({ planes, appUrl: env.APP_URL, pruebas: false, videos: videos.videos })}
 
 AHORA NO HABLAS TÚ CON EL CLIENTE: propones al equipo el mensaje que le enviará. Escribe solo ese mensaje, listo para enviar, con las mismas reglas. Nunca escribas [[NADA]] ni [[PERSONA]].`,
     mensajes: turnos, maxTokens: 600,
   });
-  return limpiarTexto(generado.texto, env.APP_URL).texto.slice(0, 1000);
+  return limpiarTexto(generado.texto, env.APP_URL, videos.permitidos).texto.slice(0, 1000);
 }
 
 module.exports = { sugerir, atender, modo, purgar, identidad, hash, pedidoComentario, productoDePrueba, aceptaInvitacion };

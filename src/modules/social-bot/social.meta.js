@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const { nombrePerfil } = require('./social.inbox');
 
 // Facebook Login + linked professional Instagram account. These adapters do not
 // use graph.instagram.com tokens or the Instagram Login permission family.
@@ -109,7 +110,7 @@ function extraerEventos(body, { facebookPageId, instagramAccountId, whatsappPhon
       const value = change?.value;
       if (!value || cadena(value.metadata?.phone_number_id) !== cadena(whatsappPhoneNumberId)) continue;
       const nombres = new Map(lista(value.contacts).flatMap((c) => {
-        const nombre = cadena(c.profile?.name) || (c.profile?.username ? `@${cadena(c.profile.username)}` : '');
+        const nombre = nombrePerfil(c.profile?.name) || (c.profile?.username ? `@${cadena(c.profile.username)}` : '');
         return [[cadena(c.wa_id), nombre], [cadena(c.user_id), nombre]].filter(([k]) => k);
       }));
       const eco = change.field === 'smb_message_echoes';
@@ -124,7 +125,7 @@ function extraerEventos(body, { facebookPageId, instagramAccountId, whatsappPhon
         const prueba = !eco && (message.button?.payload || message.interactive?.button_reply?.id || message.interactive?.list_reply?.id) === 'ACOSTA_PRUEBA';
         eventos.push({
           canal: 'whatsapp', cuenta: cadena(whatsappPhoneNumberId), contacto,
-          evento: cadena(message.id), texto: prueba ? 'Quiero probar gratis' : textoWhatsapp(message), nombre: nombres.get(contacto) || '',
+          evento: cadena(message.id), texto: prueba ? 'Quiero probar gratis' : textoWhatsapp(message), nombre: !eco ? nombres.get(contacto) || '' : '',
           ...(adjuntoWhatsapp(message) && !textoWhatsapp(message) ? { adjunto: adjuntoWhatsapp(message) } : {}),
           ...(mediaWhatsapp(message) ? { media: mediaWhatsapp(message) } : {}),
           tipo: 'privado', eco, timestamp: fecha(message.timestamp, 's'),

@@ -27,6 +27,17 @@ test('sin catálogo (base caída) las instrucciones siguen armándose', () => {
   assert.match(sistema({ appUrl: 'https://acosta.example', planes: undefined }), /Catálogo vigente[^\n]*\[\]$/);
 });
 
+test('el prompt usa videos vigentes por producto y no contiene enlaces fijos ni marcadores', () => {
+  const videos = { humanizador: 'https://youtu.be/IAEJzuXsgUw' };
+  const texto = sistema({ planes: [], appUrl: 'https://acosta.example', videos });
+  assert.match(texto, /IAEJzuXsgUw/);
+  assert.doesNotMatch(texto, /bDs9JrQCG5U|jB9ULwMiJTo|VIDEO DEMOSTRATIVO/);
+  assert.match(texto, /Sin video.*sin enlace ni marcador/);
+  assert.match(texto, /No envíes videos de otros productos que no pidió/);
+  const vacio = sistema({ planes: [], appUrl: 'https://acosta.example' });
+  assert.doesNotMatch(vacio, /youtu\.be|youtube\.com/);
+});
+
 test('el bot conoce todos los productos y ofrece Informes para informes, no el Método de Tesis (11-dic-2026)', () => {
   const { sistema } = require('../src/modules/social-bot/social.prompt');
   const texto = sistema({ planes: [], appUrl: 'https://x' });

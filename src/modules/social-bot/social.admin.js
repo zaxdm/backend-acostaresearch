@@ -21,9 +21,13 @@ const params = z.object({ id: z.string().uuid() });
 const router = Router();
 router.use(authenticate, authorize(ROLES.ADMIN));
 router.use(require('./social.devices'));
+const { pagina, cursorValido } = require('./social.inbox');
+const directo = require('./social.live').crearCanal({ db, logger: require('../../config/logger') });
+router.get('/eventos', directo.conectar);
 // Meta admite una sola respuesta privada por comentario y solo durante 7 días.
 const SIETE_DIAS = 7 * 86400000;
 const RESPONDIDO = ['PENDIENTE', 'PROCESANDO', 'LISTO', 'ENVIANDO', 'ENVIADO', 'INCIERTO'];
+const sobreComentarioAdmin = (evento) => ['comentario', 'respuesta_privada'].includes(evento?.tipo);
 function comentarioVigente(evento, ahora) {
   const fecha = new Date(evento?.timestamp);
   return !Number.isNaN(fecha.getTime()) && ahora - fecha < SIETE_DIAS;
@@ -69,20 +73,31 @@ router.get('/estado', asyncHandler(async (_req, res) => {
 router.get('/conversaciones', validate({ query: z.object({
   canal: z.enum(['instagram', 'facebook', 'whatsapp']).optional(),
   humano: z.enum(['true', 'false']).optional(), busqueda: z.string().trim().max(120).optional(),
+  limite: z.coerce.number().int().min(1).max(100).optional(),
+  antes: z.string().max(300).refine(cursorValido, 'Cursor inválido.').optional(),
 }) }), asyncHandler(async (req, res) => {
   const q = req.query;
+  if (q.limite) return ok(res, await pagina(db, q, resumen));
   const lista = await db.socialConversacion.findMany({ where: {
     canal: q.canal || { in: ['instagram', 'facebook', 'whatsapp'] },
     ...(q.humano ? { humano: q.humano === 'true' } : {}),
     ...(q.busqueda ? { OR: [{ nombre: { contains: q.busqueda } }, { contacto: { contains: q.busqueda } }] } : {}),
   }, orderBy: { ultimoMensajeAt: 'desc' }, take: 100,
-  select: { ...resumen, trabajos: { where: { estado: { not: 'IGNORADO' } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1, select: { autor: true, texto: true, respuesta: true, estado: true } } },
+  select: { ...resumen, trabajos: { where: { OR: [{ estado: { not: 'IGNORADO' } }, { autor: 'CLIENTE' }] }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1, select: { autor: true, texto: true, respuesta: true, estado: true } } },
   });
   return ok(res, lista.map(({ clave: _clave, trabajos, ...c }) => ({ ...c, ultimo: trabajos[0] ? { texto: trabajos[0].respuesta || trabajos[0].texto, autor: trabajos[0].respuesta ? 'BOT' : trabajos[0].autor } : null })));
 }));
+// Resumen sin marcar como leído: mantiene correctas las filas ya paginadas ante cambios de otro panel.
+router.get('/conversaciones/:id/resumen', validate({ params }), asyncHandler(async (req, res) => {
+  const c = await db.socialConversacion.findUnique({ where: { id: req.params.id }, select: resumen });
+  if (!c || !['instagram', 'facebook', 'whatsapp'].includes(c.canal)) throw new NotFoundError('Conversación no encontrada.');
+  const t = await db.socialTrabajo.findFirst({ where: { conversacionId: c.id, OR: [{ estado: { not: 'IGNORADO' } }, { autor: 'CLIENTE' }] }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: { autor: true, texto: true, respuesta: true, estado: true } });
+  const { clave: _clave, ...vista } = c;
+  return ok(res, { ...vista, ultimo: t ? { texto: (t.respuesta || t.texto).slice(0, 240), autor: t.respuesta ? 'BOT' : t.autor, envio: t.estado } : null });
+}));
 router.get('/conversaciones/:id', validate({ params }), asyncHandler(async (req, res) => {
   const c = await buscar(req.params.id);
-  const trabajos = await db.socialTrabajo.findMany({ where: { conversacionId: c.id, estado: { not: 'IGNORADO' } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 100 });
+  const trabajos = await db.socialTrabajo.findMany({ where: { conversacionId: c.id, OR: [{ estado: { not: 'IGNORADO' } }, { autor: 'CLIENTE' }] }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 100 });
   const privados = new Set(trabajos.filter((t) => t.autor === 'ADMIN' && t.evento?.tipo === 'respuesta_privada' && RESPONDIDO.includes(t.estado)).map((t) => t.evento.comentarioId));
   const ahora = new Date();
   const mensajes = trabajos.reverse().flatMap((t) => {
@@ -98,7 +113,7 @@ router.get('/conversaciones/:id', validate({ params }), asyncHandler(async (req,
     return salida;
   });
   // No descartar mensajes que llegaron entre la lectura y el marcado como leído.
-  await db.socialConversacion.updateMany({ where: { id: c.id, ultimoMensajeAt: c.ultimoMensajeAt, noLeidos: c.noLeidos }, data: { noLeidos: 0 } });
+  if (c.noLeidos > 0) await db.socialConversacion.updateMany({ where: { id: c.id, ultimoMensajeAt: c.ultimoMensajeAt, noLeidos: c.noLeidos }, data: { noLeidos: 0 } });
   const prueba = await db.socialPrueba.findUnique({ where: { contacto: c.clave }, select: { url: true, expiresAt: true } });
   const vista = Object.fromEntries(Object.keys(resumen).filter((k) => k !== 'clave').map((k) => [k, c[k]]));
   return ok(res, { ...vista, ventanaAbierta: Boolean(ventana(c.ultimoDelClienteAt, new Date())), mensajes, prueba });
@@ -259,9 +274,32 @@ const cuerpoRespuesta = z.object({
   via: z.enum(['privado', 'publico']).optional(),
   // Responder citando un mensaje del chat (el id del mensaje, o <id>-bot para uno del bot).
   citar: z.string().regex(/^[0-9a-f-]{36}(-bot)?$/).optional(),
+  clienteId: z.string().uuid().optional(),
 }).strict().refine((b) => !b.comentario === !b.via, { message: 'Indica el comentario y cómo responderlo.' });
 router.post('/conversaciones/:id/responder', validate({ params, body: cuerpoRespuesta }), asyncHandler(async (req, res) => {
   if (!env.SOCIAL_META_ENABLED) throw new ConflictError('La conexión directa con Meta está apagada.');
+  const trabajoId = req.body.clienteId || randomUUID();
+  // El ID del mensaje optimista es también la clave de reintento: nunca reenviar por un
+  // timeout HTTP si la primera transacción ya lo confirmó.
+  if (req.body.clienteId) {
+    const previo = await db.socialTrabajo.findFirst({ where: { id: trabajoId, conversacionId: req.params.id, autor: 'ADMIN' } });
+    if (previo) {
+      // Repetir HTTP confirma la misma operación. Solo un fallo inequívoco permite
+      // volver a poner el mensaje del equipo en cola; INCIERTO requiere revisar Meta.
+      if (previo.estado === 'ERROR') {
+        await db.$transaction(async (tx) => {
+          const c = await buscar(req.params.id, tx);
+          if (sobreComentarioAdmin(previo.evento)) {
+            if (!comentarioVigente(previo.evento, new Date())) throw new ConflictError('Meta solo permite responder comentarios de los últimos 7 días.');
+          } else if (!ventana(c.ultimoDelClienteAt, new Date())) throw new ConflictError('No hay una conversación privada abierta en las últimas 24 horas.');
+          await tx.socialConversacion.updateMany({ where: { id: c.id, humano: false }, data: { humano: true, revision: { increment: 1 } } });
+          const actualizado = await tx.socialConversacion.update({ where: { id: c.id }, data: { humano: true, humanoHasta: turnoEquipo(c.humanoHasta), lease: null, busyUntil: null } });
+          await tx.socialTrabajo.updateMany({ where: { id: previo.id, conversacionId: c.id, autor: 'ADMIN', estado: 'ERROR' }, data: { estado: 'PENDIENTE', intentos: 0, proximoAt: new Date(), revision: actualizado.revision, error: null } });
+        });
+      }
+      return ok(res, { estado: 'encolado', id: previo.id });
+    }
+  }
   await db.$transaction(async (tx) => {
     const c = await buscar(req.params.id, tx);
     const tamano = c.canal === 'instagram' ? Buffer.byteLength(req.body.texto, 'utf8') : req.body.texto.length;
@@ -288,10 +326,13 @@ router.post('/conversaciones/:id/responder', validate({ params, body: cuerpoResp
     const actualizado = await tx.socialConversacion.update({ where: { id: c.id }, data: { humano: true, humanoHasta: turnoEquipo(c.humanoHasta), noLeidos: 0, lease: null, busyUntil: null, ultimoMensajeAt: new Date() } });
     const evento = randomUUID();
     await tx.socialTrabajo.create({ data: {
-      clave: hash('admin', evento), conversacionId: c.id, autor: 'ADMIN', texto: req.body.texto, revision: actualizado.revision,
+      id: trabajoId, clave: hash('admin', evento), conversacionId: c.id, autor: 'ADMIN', texto: req.body.texto, revision: actualizado.revision,
       evento: { canal: c.canal, cuenta: c.cuenta, contacto: c.contacto, evento, texto: req.body.texto, eco: false, ...destino },
     } });
+  }).catch(async (error) => {
+    // Dos reintentos simultáneos con el mismo ID: la restricción única decide quién lo guardó.
+    if (error.code !== 'P2002' || !req.body.clienteId || !await db.socialTrabajo.findFirst({ where: { id: trabajoId, conversacionId: req.params.id, autor: 'ADMIN' } })) throw error;
   });
-  return ok(res, { estado: 'encolado' });
+  return ok(res, { estado: 'encolado', id: trabajoId });
 }));
 module.exports = router;

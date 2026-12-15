@@ -44,3 +44,27 @@ test('el bot conoce todos los productos y ofrece Informes para informes, no el M
   for (const p of ['Informes:', 'TSP', 'Artículos de revisión', 'Edición y Traducción', 'Huella IA', 'Epicuro.ai', 'Tesis en pareja']) assert.ok(texto.includes(p), p);
   assert.match(texto, /Informes, monografías, trabajos de curso o de prácticas = Informes\. Si además quiere humanizar o bajar la similitud de esos trabajos él mismo, también Informes, no el Método de Tesis/);
 });
+
+// 15-dic-2026: a Patty de Bolivia (+591) el bot le dio el Yape; el país sale del prefijo de WhatsApp.
+test('el país sale del prefijo de WhatsApp y fuera del Perú el prompt prohíbe el Yape', () => {
+  const { paisDelContacto } = require('../src/modules/social-bot/social.pais');
+  assert.deepEqual(paisDelContacto({ canal: 'whatsapp', contacto: '59171109466' }), { nombre: 'Bolivia', peru: false });
+  assert.deepEqual(paisDelContacto({ canal: 'whatsapp', contacto: '593967597526' }), { nombre: 'Ecuador', peru: false });
+  assert.deepEqual(paisDelContacto({ canal: 'whatsapp', contacto: '51933297163' }), { nombre: 'Perú', peru: true });
+  assert.equal(paisDelContacto({ canal: 'whatsapp', contacto: '447700900123' }).nombre, 'otro país');
+  assert.equal(paisDelContacto({ canal: 'facebook', contacto: '59171109466' }), null);
+  const fuera = sistema({ planes: [], appUrl: 'https://x', pais: { nombre: 'Bolivia', peru: false } });
+  assert.match(fuera, /prefijo de su número de WhatsApp: Bolivia\. Está fuera del Perú[^\n]*nunca le ofrezcas Yape/);
+  assert.match(sistema({ planes: [], appUrl: 'https://x', pais: { nombre: 'Perú', peru: true } }), /prefijo de su número de WhatsApp: Perú\.$/m);
+  assert.doesNotMatch(sistema({ planes: [], appUrl: 'https://x' }), /prefijo de su número/);
+});
+
+test('el Live fuera del Perú es S/ 110 por Hotmart y ese enlace pasa el filtro (24-nov / 15-dic-2026)', () => {
+  const url = 'https://pay.hotmart.com/S107921285K?offDiscount=METODO110';
+  assert.match(sistema({ planes: [], appUrl: 'https://x', liveExtranjeroUrl: url }), /Precio del Live fuera del Perú: el Método de Tesis cuesta S\/ 110 por 12 meses[^\n]*METODO110/);
+  assert.doesNotMatch(sistema({ planes: [], appUrl: 'https://x' }), /S\/ 110/);
+  const { limpiarTexto } = require('../src/modules/social-bot/social.text');
+  const texto = `Desde Bolivia pagas por Hotmart: ${url}`;
+  assert.deepEqual(limpiarTexto(texto, 'https://x', new Set([url])), { texto, humano: false, nada: false });
+  assert.equal(limpiarTexto(texto, 'https://x', new Set()).humano, true);
+});

@@ -49,6 +49,8 @@ const schema = z.object({
   SOCIAL_BOT_TRIAL_PRODUCT: vacioComoAusente(z.string().max(200)),
   SOCIAL_BOT_MAX_DIARIO: z.coerce.number().int().positive().default(500),
   SOCIAL_BOT_ESPERA_MS: z.coerce.number().int().positive().max(90000).default(20000),
+  // Precio del Live fuera del Perú (S/ 110 por Hotmart, 24-nov-2026). Vacío = el bot no lo ofrece.
+  SOCIAL_BOT_LIVE_EXTRANJERO_URL: z.union([z.literal(''), z.string().url().startsWith('https://pay.hotmart.com/')]).default('https://pay.hotmart.com/S107921285K?offDiscount=METODO110'),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(3000),
   API_PREFIX: z.string().startsWith('/').default('/api/v1'),

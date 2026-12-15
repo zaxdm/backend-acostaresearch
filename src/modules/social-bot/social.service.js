@@ -11,6 +11,7 @@ const { sistema } = require('./social.prompt');
 const { solicitaPrueba } = require('./social.schema');
 const { limpiarTexto, limpiarAviso, noNecesitaRespuesta } = require('./social.text');
 const { crearVideos, pideVideo } = require('./social.videos');
+const { paisDelContacto } = require('./social.pais');
 const videosBot = crearVideos({ listar: () => prisma.tutorial.findMany({
   where: { active: true }, orderBy: [{ orden: 'asc' }, { createdAt: 'asc' }],
 }) });
@@ -23,6 +24,9 @@ const modelosDelBot = () => [
   ...(env.SOCIAL_BOT_ANTHROPIC_KEY ? [`anthropic:${env.SOCIAL_BOT_ANTHROPIC_MODEL}`] : []),
   ...(env.SOCIAL_BOT_API_KEY ? [env.SOCIAL_BOT_MODEL] : []),
 ];
+// País por el prefijo de WhatsApp y enlace del Live para fuera del Perú (15-dic-2026).
+const datosPais = (c) => ({ pais: paisDelContacto(c), liveExtranjeroUrl: env.SOCIAL_BOT_LIVE_EXTRANJERO_URL });
+const conLive = (permitidos) => env.SOCIAL_BOT_LIVE_EXTRANJERO_URL ? new Set([...permitidos, env.SOCIAL_BOT_LIVE_EXTRANJERO_URL]) : permitidos;
 const resultado = (texto, extra = {}) => ({ success: true, texto, humano: false, pruebaUrl: '', ...extra });
 
 // ── Qué producto se prueba ──────────────────────────────────────────────────
@@ -145,7 +149,7 @@ async function atender(d) {
       const videos = await videosBot.paraContexto([...actual.historial, ...turnos]);
       const generado = await generarConRespaldo({
         modelos: modelosDelBot(), clave: env.SOCIAL_BOT_API_KEY, claveAnthropic: env.SOCIAL_BOT_ANTHROPIC_KEY,
-        sistema: sistema({ planes, appUrl: env.APP_URL, pruebas: Boolean(env.SOCIAL_BOT_TRIAL_PRODUCT), videos: videos.videos }),
+        sistema: sistema({ planes, appUrl: env.APP_URL, pruebas: Boolean(env.SOCIAL_BOT_TRIAL_PRODUCT), videos: videos.videos, ...datosPais(actual) }),
         mensajes: [...actual.historial, ...turnos], maxTokens: 600,
       });
       // El modelo nunca puede entregar por su cuenta un enlace de prueba.
@@ -155,7 +159,7 @@ async function atender(d) {
           : videos.videos[videos.producto] ? `Aquí tienes el video disponible:\n${videos.videos[videos.producto]}`
             : 'Por ahora no tenemos un video disponible de ese producto. ¿En qué te ayudo?'
         : generado.texto;
-      const limpio = limpiarTexto(texto, env.APP_URL, videos.permitidos);
+      const limpio = limpiarTexto(texto, env.APP_URL, conLive(videos.permitidos));
       respuesta = resultado(limpio.texto.slice(0, 4000), { humano: limpio.humano, estado: 'respondido' });
       // [[NADA]]: no necesita respuesta. Solo [[PERSONA]]: alguien que ya nos conoce; pasa al equipo sin que el bot hable.
       if (limpio.nada) respuesta = resultado('', { estado: 'silencio' });
@@ -241,14 +245,15 @@ async function sugerir(conversacionId) {
   if (!tope.intentar()) throw new ConflictError('Se alcanzó el límite diario del bot.');
   const { planes } = await asistente.preciosVigentes();
   const videos = await videosBot.paraContexto(turnos);
+  const chat = await prisma.socialConversacion.findUnique({ where: { id: conversacionId }, select: { canal: true, contacto: true } });
   const generado = await generarConRespaldo({
     modelos: modelosDelBot(), clave: env.SOCIAL_BOT_API_KEY, claveAnthropic: env.SOCIAL_BOT_ANTHROPIC_KEY,
-    sistema: `${sistema({ planes, appUrl: env.APP_URL, pruebas: false, videos: videos.videos })}
+    sistema: `${sistema({ planes, appUrl: env.APP_URL, pruebas: false, videos: videos.videos, ...datosPais(chat || {}) })}
 
 AHORA NO HABLAS TÚ CON EL CLIENTE: propones al equipo el mensaje que le enviará. Escribe solo ese mensaje, listo para enviar, con las mismas reglas. Nunca escribas [[NADA]] ni [[PERSONA]].`,
     mensajes: turnos, maxTokens: 600,
   });
-  return limpiarTexto(generado.texto, env.APP_URL, videos.permitidos).texto.slice(0, 1000);
+  return limpiarTexto(generado.texto, env.APP_URL, conLive(videos.permitidos)).texto.slice(0, 1000);
 }
 
 module.exports = { sugerir, atender, modo, purgar, identidad, hash, pedidoComentario, productoDePrueba, aceptaInvitacion };

@@ -68,3 +68,11 @@ test('el Live fuera del Perú es S/ 110 por Hotmart y ese enlace pasa el filtro 
   assert.deepEqual(limpiarTexto(texto, 'https://x', new Set([url])), { texto, humano: false, nada: false });
   assert.equal(limpiarTexto(texto, 'https://x', new Set()).humano, true);
 });
+
+// 15-dic-2026: el bot decía «No entregamos reportes de Turnitin»; sí lo pasamos por S/ 15.
+test('el bot ofrece pasar por Turnitin a S/ 15 y ya no lo prohíbe', () => {
+  const s = sistema({ planes: [], appUrl: 'https://acosta.example' });
+  assert.match(s, /Pasar por Turnitin[^\n]*S\/ 15[^\n]*30 minutos[^\n]*4\.50 USD/);
+  assert.doesNotMatch(s, /ofrezcas reportes de Turnitin/);
+  assert.match(s, /No garantices porcentajes de detección/);
+});

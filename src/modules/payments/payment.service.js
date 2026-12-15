@@ -133,7 +133,13 @@ async function cobrar({ provider, orderId, userId, pagoParaPasarela, filas, dato
       );
       throw new AppError(
         error.userMessage ?? 'Tu banco no aprobó el pago. Prueba con otra tarjeta o con Yape.',
-        { statusCode: 402, code: ERROR_CODES.PAYMENT_DECLINED },
+        {
+          statusCode: 402,
+          code: ERROR_CODES.PAYMENT_DECLINED,
+          ...(error.medioNoDisponible && {
+            details: [{ field: 'payment.method', code: 'MEDIO_NO_DISPONIBLE', message: error.userMessage }],
+          }),
+        },
       );
     }
 

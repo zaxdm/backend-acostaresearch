@@ -47,7 +47,9 @@ class CulqiError extends Error {
     this.body = body;
     this.reintentable = reintentable;
     /** Frase de Culqi pensada para el comprador («Su tarjeta no tiene fondos…»). */
-    this.userMessage = MENSAJES_PROPIOS[body?.decline_code] ?? body?.user_message ?? null;
+    this.medioNoDisponible = medioNoDisponible(body);
+    this.userMessage = MENSAJES_PROPIOS[body?.decline_code] ??
+      (this.medioNoDisponible ? MENSAJE_MEDIO_NO_DISPONIBLE : body?.user_message) ?? null;
   }
 }
 
@@ -64,6 +66,45 @@ const MENSAJES_PROPIOS = {
     'Tu tarjeta es del extranjero y este medio solo acepta tarjetas peruanas. ' +
     'Elige Hotmart o PayPal, que sí aceptan tarjetas internacionales.',
 };
+
+const MENSAJE_MEDIO_NO_DISPONIBLE =
+  'Ahora mismo no podemos cobrar con este medio. Paga con Yape (QR) o con Hotmart; tu compra se activa igual.';
+
+// Culqi también puede envolver rechazos del banco en operacion_denegada/DNGA.
+// Esos conservan su explicación; las restricciones del comercio y las
+// intermitencias (p. ej. DNGA0323) permiten cambiar a un medio independiente.
+const RECHAZOS_DEL_BANCO = new Set([
+  'expired_card', 'stolen_card', 'lost_card', 'insufficient_funds', 'contact_issuer',
+  'invalid_cvv', 'incorrect_cvv', 'too_many_attempts_cvv', 'issuer_not_available',
+  'issuer_decline_operation', 'invalid_card', 'processing_error', 'fraudulent',
+  'culqi_card', 'card_declined', 'generic_decline', 'do_not_honor',
+]);
+
+function medioNoDisponible(body) {
+  if (body?.decline_code === 'foreign_card_not_enabled') return false;
+  // Intermitencia de Culqi: puede venir acompañada de processing_error,
+  // pero este DNGA concreto no se arregla cambiando los datos de la tarjeta.
+  if (body?.type === 'operacion_denegada' && body?.code === 'DNGA0323') return true;
+  return body?.decline_code === 'invalid_merchant' ||
+    (body?.type === 'operacion_denegada' && /^DNGA\d+$/.test(body?.code ?? '') &&
+      !RECHAZOS_DEL_BANCO.has(body?.decline_code));
+}
+
+function antifraudeDelCargo(user, deviceFingerprint) {
+  const datos = {};
+  for (const [campo, valor] of [['first_name', user?.firstName], ['last_name', user?.lastName]]) {
+    const texto = typeof valor === 'string' ? valor.trim().slice(0, 50) : '';
+    if (texto) datos[campo] = texto;
+  }
+  // User no guarda dirección, ciudad, teléfono ni país de residencia. `pais`
+  // etiqueta al país que consiguió al cliente, no su residencia: no se envía.
+  // Al desconocer el país del comprador se usa PE por defecto; nunca se
+  // inventan dirección ni teléfono. Si se recogen después, habrá que enviar
+  // solo sus valores reales (teléfono solo dígitos) y el ISO real de su país.
+  datos.country_code = 'PE';
+  if (deviceFingerprint) datos.device_finger_print_id = deviceFingerprint;
+  return datos;
+}
 
 async function leerRespuesta(response) {
   const texto = await response.text();
@@ -106,9 +147,8 @@ function cuerpoDelCargo({ payment, token, email, authentication3DS, deviceFinger
 
   // Culqi pide que el segundo intento, el que ya trae 3DS, repita el mismo
   // token y la misma huella del dispositivo que el primero.
-  if (deviceFingerprint) {
-    cuerpo.antifraud_details = { device_finger_print_id: deviceFingerprint };
-  }
+  // La misma función y los mismos datos en ambos intentos, también con 3DS.
+  cuerpo.antifraud_details = antifraudeDelCargo(payment.user, deviceFingerprint);
   if (authentication3DS) cuerpo.authentication_3DS = authentication3DS;
 
   return cuerpo;
@@ -198,6 +238,7 @@ const culqiProvider = {
     // 400 cuando Culqi corta el cobro por una regla del comercio (p. ej.
     // tarjetas extranjeras): el comprador puede pagar con otro medio.
     const reintentable =
+      medioNoDisponible(body) ||
       body?.type === 'card_error' ||
       body?.type === 'resource_error' ||
       body?.type === 'operacion_denegada' ||

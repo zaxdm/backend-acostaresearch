@@ -403,7 +403,7 @@ test('tarjeta extranjera (operacion_denegada): pago abierto y aviso de pagar con
   assert.equal(llamadas.noteAttempt[0].errorCode, 'foreign_card_not_enabled');
 });
 
-test('otra operacion_denegada: se muestra la frase de Culqi y el pago sigue abierto', async () => {
+test('otra regla DNGA del comercio: se ofrecen medios independientes y el pago sigue abierto', async () => {
   const orden = await abrirCulqi();
   respuestasFetch = [
     {
@@ -425,10 +425,34 @@ test('otra operacion_denegada: se muestra la frase de Culqi y el pago sigue abie
       providerCode: 'CULQI',
       datosDelCobro: { token: 'tkn_live_otra_regla_12345' },
     }),
-    { statusCode: 402, code: 'PAYMENT_DECLINED', message: 'Operación denegada por regla del comercio.' },
+    (error) => error.statusCode === 402 && error.code === 'PAYMENT_DECLINED' &&
+      error.details?.[0]?.code === 'MEDIO_NO_DISPONIBLE' && /Yape \(QR\).*Hotmart/.test(error.message),
   );
   assert.equal(llamadas.fail.length, 0);
 });
+
+for (const body of [
+  { type: 'operacion_denegada', code: 'DNGA0128', decline_code: 'invalid_merchant' },
+  { type: 'operacion_denegada', code: 'DNGA0323', decline_code: 'processing_error' },
+]) {
+  test(`${body.code}: PAYMENT_DECLINED conserva motivo reconocible y no entrega ni cierra`, async () => {
+    const orden = await abrirCulqi();
+    respuestasFetch = [{ status: 400, body: { ...body, user_message: 'Intente más tarde.' } }];
+    await assert.rejects(paymentService.captureOrder({
+      userId: 'user-1', orderId: orden.orderId, providerCode: 'CULQI',
+      datosDelCobro: { token: 'tkn_test_token123456789' },
+    }), (error) => {
+      assert.equal(error.statusCode, 402);
+      assert.equal(error.code, 'PAYMENT_DECLINED');
+      assert.equal(error.message, 'Ahora mismo no podemos cobrar con este medio. Paga con Yape (QR) o con Hotmart; tu compra se activa igual.');
+      assert.deepEqual(error.details, [{ field: 'payment.method', code: 'MEDIO_NO_DISPONIBLE', message: error.message }]);
+      return true;
+    });
+    assert.equal(llamadas.entregas.length, 0);
+    assert.equal(llamadas.fail.length, 0);
+    assert.equal(llamadas.noteAttempt.length, 1);
+  });
+}
 
 test('si Culqi cobra otro importe, no se entrega nada y queda registrado', async () => {
   const orden = await abrirCulqi();

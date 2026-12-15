@@ -4,7 +4,7 @@ const env = require('../../config/env');
 const logger = require('../../config/logger');
 const { ERROR_CODES } = require('../../config/constants');
 const billingRepository = require('./billing.repository');
-const { enPrueba } = require('./plan.visibilidad');
+const { enPrueba, visiblePara } = require('./plan.visibilidad');
 const userRepository = require('../users/user.repository');
 const { AppError, NotFoundError } = require('../../shared/errors/AppError');
 
@@ -15,6 +15,20 @@ function sumarDias(fecha, dias) {
 const billingService = {
   listPlans() {
     return billingRepository.listPlans();
+  },
+
+  /**
+   * La lista pública y, si hay sesión, los planes en prueba de ese correo
+   * (15-dic-2026: un plan de S/1 para probar el cobro). Sin correo es la
+   * pública, exactamente. La lista de correos no sale nunca hacia la web.
+   */
+  async listPlansPara(email) {
+    const publicos = await billingRepository.listPlans();
+    if (!email) return publicos;
+    const suyos = (await billingRepository.listPlansEnPrueba())
+      .filter((plan) => visiblePara(plan, email))
+      .map(({ soloPara, ...plan }) => plan);
+    return [...publicos, ...suyos];
   },
 
   /**

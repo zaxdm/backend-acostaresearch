@@ -31,6 +31,7 @@ const paymentController = {
           })
         : await paymentService.createOrder({
             userId: req.user.id,
+            email: req.user.email,
             planCode: items ? items[0].planCode : req.body.planCode,
             providerCode: req.body.provider,
             discountCode: (items && items[0].discountCode) || req.body.discountCode,

@@ -64,6 +64,18 @@ const billingRepository = {
     });
   },
 
+  /**
+   * Los planes en prueba que siguen activos (15-dic-2026). Quién puede verlos
+   * lo decide `visiblePara` con el correo de la sesión, no esta consulta.
+   */
+  listPlansEnPrueba() {
+    return prisma.plan.findMany({
+      where: { active: true, soloPara: { not: null } },
+      select: { ...planSelect, soloPara: true },
+      orderBy: { sortOrder: 'asc' },
+    });
+  },
+
   findPlanByCode(code) {
     return prisma.plan.findUnique({ where: { code } });
   },

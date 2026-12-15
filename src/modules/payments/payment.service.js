@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const logger = require('../../config/logger');
 const { ERROR_CODES, ROLES } = require('../../config/constants');
 const billingRepository = require('../billing/billing.repository');
-const { enPrueba } = require('../billing/plan.visibilidad');
+const { enPrueba, visiblePara } = require('../billing/plan.visibilidad');
 const billingService = require('../billing/billing.service');
 const discountService = require('../billing/discount.service');
 const licenseRepository = require('../licensing/license.repository');
@@ -315,13 +315,14 @@ const paymentService = {
    * importe, que lo calcula el servidor a partir del plan. El navegador manda
    * el código del plan, nunca el precio.
    */
-  async createOrder({ userId, planCode, providerCode, discountCode }) {
+  async createOrder({ userId, email, planCode, providerCode, discountCode }) {
     const provider = obtenerPasarela(providerCode);
 
     const plan = await billingRepository.findPlanByCode(planCode);
     // Uno en prueba no está a la venta aunque esté activo: no sale en la web,
-    // y escribir su código a mano no lo convierte en comprable.
-    if (!plan || !plan.active || enPrueba(plan)) {
+    // y escribir su código a mano no lo convierte en comprable. La excepción
+    // (15-dic-2026) es quien está en su lista: así se prueba un cobro real.
+    if (!plan || !plan.active || (enPrueba(plan) && !visiblePara(plan, email))) {
       throw new NotFoundError(`No existe un plan activo con el código ${planCode}.`);
     }
 

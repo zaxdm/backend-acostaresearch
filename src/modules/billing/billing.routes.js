@@ -19,8 +19,24 @@ const billingController = require('./billing.controller');
 
 const router = Router();
 
+/**
+ * La sesión, si la trae; si no, o si no vale, sigue como visitante.
+ *
+ * Solo para `GET /plans` (15-dic-2026): con sesión se suman los planes en
+ * prueba de ese correo. Cualquier fallo de la sesión (también un token
+ * caducado) deja la lista pública: la página de precios nunca debe romperse ni
+ * mandar a iniciar sesión por esto.
+ */
+function sesionSiHay(req, res, next) {
+  if (!req.get('authorization')) return next();
+  return authenticate(req, res, (error) => {
+    if (error) delete req.user;
+    return next();
+  });
+}
+
 // Los planes son públicos: la web de venta los necesita sin sesión.
-router.get('/plans', billingController.plans);
+router.get('/plans', sesionSiHay, billingController.plans);
 
 /**
  * Los códigos que se anuncian junto a cada plan.

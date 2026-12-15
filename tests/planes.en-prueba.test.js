@@ -136,6 +136,25 @@ test('un plan en prueba no se puede comprar por su código; uno normal sí', asy
   assert.equal((await billingService.findPlan('ARTICULO_SCIENTIFICOS')).code, 'ARTICULO_SCIENTIFICOS');
 });
 
+test('la lista de precios suma los planes en prueba solo al correo de su lista', async () => {
+  empezar();
+  const codigos = async (email) => (await billingService.listPlansPara(email)).map((p) => p.code);
+  assert.deepEqual(await codigos(null), ['METODO_DE_TESIS_HUMANIZADOR', 'ARTICULO_SCIENTIFICOS']);
+  assert.deepEqual(await codigos('otro@correo.pe'), ['METODO_DE_TESIS_HUMANIZADOR', 'ARTICULO_SCIENTIFICOS']);
+  const suya = await billingService.listPlansPara(ESTEBAN.toUpperCase());
+  assert.deepEqual(suya.map((p) => p.code), ['METODO_DE_TESIS_HUMANIZADOR', 'ARTICULO_SCIENTIFICOS', 'INFORME_ESTUDIANTIL']);
+  // Los públicos ya salen sin el campo por su `select`; la base falsa no lo aplica.
+  const deEsteban = suya.find((p) => p.code === 'INFORME_ESTUDIANTIL');
+  assert.ok(!('soloPara' in deEsteban), 'la lista de correos no sale hacia la web');
+});
+
+test('un plan en prueba desactivado no sale ni para su correo', async () => {
+  empezar();
+  base.planes.find((p) => p.code === 'INFORME_ESTUDIANTIL').active = false;
+  const codigos = (await billingService.listPlansPara(ESTEBAN)).map((p) => p.code);
+  assert.ok(!codigos.includes('INFORME_ESTUDIANTIL'));
+});
+
 // ── Las licencias de los administradores ──────────────────────────────────
 
 test('al administrador de la lista se le emiten los normales y el de prueba', async () => {

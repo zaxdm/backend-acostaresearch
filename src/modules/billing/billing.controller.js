@@ -9,8 +9,8 @@ const carrito = require('../payments/payment.carrito');
 const { addDays } = require('../../shared/utils/tokens');
 
 const billingController = {
-  plans: asyncHandler(async (_req, res) => {
-    const plans = await billingService.listPlans();
+  plans: asyncHandler(async (req, res) => {
+    const plans = await billingService.listPlansPara(req.user?.email);
     return ok(res, { plans });
   }),
 

@@ -62,8 +62,12 @@ let respuestasFetch = [];
 
 falsificar('../src/config/env', envFalso);
 falsificar('../src/config/logger', { info() {}, warn() {}, error() {} });
+// Plan en prueba (15-dic-2026): uno de S/1 para probar el cobro real, solo
+// para el correo de su lista.
+const PLAN_PRUEBA = { ...PLAN, id: 'plan-prueba', code: 'PRUEBA_UN_SOL', priceCents: 100, soloPara: 'dueno@correo.pe' };
+
 falsificar('../src/modules/billing/billing.repository', {
-  findPlanByCode: async (code) => (code === PLAN.code ? PLAN : null),
+  findPlanByCode: async (code) => [PLAN, PLAN_PRUEBA].find((p) => p.code === code) ?? null,
 });
 falsificar('../src/modules/billing/billing.service', { getBalance: async () => ({ words: 0 }) });
 falsificar('../src/modules/billing/discount.service', {
@@ -205,6 +209,20 @@ test('Culqi abre la orden en soles con el precio del plan y sin llamar a la red'
   assert.equal(orden.currency, 'PEN');
   assert.match(orden.orderId, /^cq_/);
   assert.equal(llamadas.fetch.length, 0);
+});
+
+test('un plan en prueba lo paga quien está en su lista, sin distinguir mayúsculas', async () => {
+  const orden = await abrirCulqi({ planCode: 'PRUEBA_UN_SOL', email: 'Dueno@Correo.pe' });
+  assert.equal(orden.amountCents, 100);
+  assert.equal(orden.currency, 'PEN');
+});
+
+test('un plan en prueba no existe para otro correo ni sin correo', async () => {
+  await assert.rejects(
+    () => abrirCulqi({ planCode: 'PRUEBA_UN_SOL', email: 'otro@correo.pe' }),
+    /No existe un plan activo/,
+  );
+  await assert.rejects(() => abrirCulqi({ planCode: 'PRUEBA_UN_SOL' }), /No existe un plan activo/);
 });
 
 test('con código de descuento, Culqi resta la rebaja en soles', async () => {

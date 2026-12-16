@@ -38,6 +38,21 @@ function pideVideo(texto) {
   );
 }
 
+// Solo afirmaciones del cliente; las ofertas del bot y las negaciones no prueban una compra.
+function clienteDelContexto(turnos) {
+  return turnos.some((turno) => {
+    if (turno.rol && turno.rol !== 'usuario') return false;
+    const t = normalizar(turno.texto);
+    const pistas = /\b(?:ya (?:compre|compramos|pague|pagamos)|(?:lo|la) (?:compre|compramos)|(?:compre|compramos|pague|pagamos) (?:el|la) (?:metodo|humanizador|servicio|cuenta|codigo|conector|acceso|informe|articulo|tsp|tesis|huella|epicuro|edicion|sesiones|producto|licencia)|(?:compre|compramos) hace|(?:ya )?(?:tengo|tenemos) (?:ya )?(?:(?:el|la|mi|un|una) )?(?:servicio|metodo|cuenta|codigo|conector|acceso|humanizador|informes?|articulos?|tsp|tesis en pareja|huella ia|epicuro|edicion y traduccion|sesiones de aprendizaje|producto|licencia)|mi (?:cuenta|codigo|conector|tesis en la plataforma)|(?:los )?datos que ingrese al inicio)\b/g;
+    for (const pista of t.matchAll(pistas)) {
+      const antes = t.slice(0, pista.index);
+      if (pista[0] === 'mi cuenta' && /\b(?:crear(?:me)?|creo|hacer(?:me)?|hago|registrar(?:me)?|registro)(?:\s+\w+){0,4}\s*$/.test(antes)) continue;
+      if (!/\b(?:no|nunca|cuando|ojala)(?:\s+(?:lo|ya|aun|todavia|antes|yo))*\s*$/.test(antes)) return true;
+    }
+    return false;
+  });
+}
+
 /** Lee la publicación vigente en cada respuesta; solo la disponibilidad se conserva seis horas. */
 function crearVideos({ listar, fetchImpl = (...args) => fetch(...args), ahora = Date.now }) {
   const cache = new Map();
@@ -84,6 +99,7 @@ function crearVideos({ listar, fetchImpl = (...args) => fetch(...args), ahora = 
   }
   async function paraContexto(turnos) {
     const producto = productoDelContexto(turnos);
+    if (clienteDelContexto(turnos)) return { videos: {}, permitidos: new Set(), producto, clienteActual: true };
     return { ...(producto ? await vigentes([producto]) : { videos: {}, permitidos: new Set() }), producto };
   }
   return { vigentes, paraContexto };

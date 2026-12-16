@@ -113,12 +113,17 @@ function extraerEventos(body, { facebookPageId, instagramAccountId, whatsappPhon
         const nombre = nombrePerfil(c.profile?.name) || (c.profile?.username ? `@${cadena(c.profile.username)}` : '');
         return [[cadena(c.wa_id), nombre], [cadena(c.user_id), nombre]].filter(([k]) => k);
       }));
+      const telefonos = new Map(lista(value.contacts)
+        .filter((c) => BSUID.test(cadena(c.user_id)) && /^\d{5,20}$/.test(cadena(c.wa_id)))
+        .map((c) => [cadena(c.user_id), cadena(c.wa_id)]));
       const eco = change.field === 'smb_message_echoes';
       if (!eco && change.field !== 'messages') continue;
       for (const message of lista(eco ? value.message_echoes : value.messages)) {
         // Una reacción (👍 sobre un mensaje) no es un mensaje nuevo: ni el bot ni el equipo la contestan.
         if (message?.type === 'reaction') continue;
-        const contacto = cadena(eco ? message?.to || message?.to_user_id : message?.from || message?.from_user_id);
+        const origen = cadena(eco ? message?.to || message?.to_user_id : message?.from || message?.from_user_id);
+        // Mantener el teléfono como clave cuando Meta también lo incluye en contacts.
+        const contacto = telefonos.get(origen) || origen;
         if (!contactoWhatsappValido(contacto) || !message.id) continue;
         // Lo que el negocio se manda a sí mismo («Mensaje para ti» del WhatsApp Business) no es un chat.
         if (contacto === cadena(value.metadata?.display_phone_number).replace(/\D/g, '')) continue;

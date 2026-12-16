@@ -368,3 +368,32 @@ test('WhatsApp con nombre de usuario: llega sin número (from_user_id) y se resp
   assert.equal(calls[0].to, undefined);
   assert.deepEqual(extraerEventos(wa('messages', { messages: [{ from_user_id: 'no válido', id: 'x', type: 'text', text: { body: 'a' } }] }), config), []);
 });
+
+test('WhatsApp usa el wa_id asociado al BSUID sin tomar el teléfono de otro contacto', () => {
+  const contacts = [
+    { wa_id: '59170000000', user_id: 'BO.2', profile: { name: 'Otra persona' } },
+    { wa_id: '51999999999', user_id: 'PE.1', profile: { name: 'Ana' } },
+  ];
+  const mensaje = { from_user_id: 'PE.1', id: 'wamid.pais', timestamp: '1794680000', type: 'text', text: { body: 'Vengo del Live' } };
+  const [e] = extraerEventos(wa('messages', { contacts, messages: [mensaje] }), config);
+  assert.equal(e.contacto, '51999999999');
+  assert.equal(e.nombre, 'Ana');
+  const [sinNumero] = extraerEventos(wa('messages', { contacts: contacts.slice(0, 1), messages: [mensaje] }), config);
+  assert.equal(sinNumero.contacto, 'PE.1');
+});
+
+test('WhatsApp conserva from numérico y la clave de conversación aunque también llegue un BSUID', () => {
+  const mensaje = { from: '51999999999', id: 'wamid.numero', type: 'text', text: { body: 'Hola' } };
+  const [antes] = extraerEventos(wa('messages', { messages: [mensaje] }), config);
+  const [ahora] = extraerEventos(wa('messages', {
+    contacts: [{ wa_id: '51988888888', user_id: 'PE.1' }], messages: [{ ...mensaje, from_user_id: 'PE.1' }],
+  }), config);
+  assert.equal(ahora.contacto, antes.contacto);
+  const clave = (e) => crypto.createHash('sha256').update(JSON.stringify([e.canal, e.cuenta, e.contacto])).digest('hex');
+  assert.equal(clave(ahora), clave(antes));
+  const [eco] = extraerEventos(wa('smb_message_echoes', {
+    contacts: [{ wa_id: '51999999999', user_id: 'PE.1' }], message_echoes: [{ ...mensaje, to_user_id: 'PE.1' }],
+  }), config);
+  assert.equal(eco.contacto, antes.contacto);
+  assert.equal(eco.eco, true);
+});

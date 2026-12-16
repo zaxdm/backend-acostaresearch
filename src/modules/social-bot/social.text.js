@@ -1,5 +1,5 @@
 'use strict';
-function limpiarTexto(texto, appUrl, videosPermitidos = new Set()) {
+function limpiarTexto(texto, appUrl, videosPermitidos = new Set(), { clienteActual = false } = {}) {
   let rechazado = false;
   // Messenger e Instagram no interpretan Markdown: los ** saldrían tal cual.
   const limpio = texto.replace(/\[\[(PERSONA|NADA)\]\]/g, '').replace(/\*\*([^*\n]+)\*\*/g, '$1').replace(/^#{1,6}\s+/gm, '')
@@ -8,13 +8,13 @@ function limpiarTexto(texto, appUrl, videosPermitidos = new Set()) {
     try {
       const destino = new URL(url);
       const app = new URL(appUrl);
-      if (videosPermitidos.has(url) || (destino.origin === app.origin && ['/planes', '/perfil'].includes(destino.pathname) && !destino.username && !destino.password && !destino.search)) return url;
+      if (videosPermitidos.has(url) || (destino.origin === app.origin && (['/planes', '/perfil'].includes(destino.pathname) || (clienteActual && destino.pathname === '/perfil/avance')) && !destino.username && !destino.password && !destino.search)) return url;
     } catch { /* Los enlaces inválidos tampoco se envían. */ }
     rechazado = true;
     return '';
   }).trim();
   return rechazado
-    ? { texto: `Puedes consultar nuestros productos y comprar en ${appUrl.replace(/\/+$/, '')}/planes. Te paso con una persona del equipo para ayudarte.`, humano: true }
+    ? { texto: clienteActual ? 'Te paso con una persona del equipo para ayudarte.' : `Puedes consultar nuestros productos y comprar en ${appUrl.replace(/\/+$/, '')}/planes. Te paso con una persona del equipo para ayudarte.`, humano: true }
     : { texto: limpio, humano: texto.includes('[[PERSONA]]'), nada: texto.includes('[[NADA]]') && !texto.includes('[[PERSONA]]') };
 }
 // No responder por responder (11-dic-2026): gracias, risas y emojis sueltos nunca piden respuesta;

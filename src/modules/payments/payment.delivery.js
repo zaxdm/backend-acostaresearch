@@ -154,7 +154,8 @@ async function adjuntarConstancia(paymentId) {
  */
 /**
  * La IA que un plan incluye además de lo suyo (`incluyeEpicuro`), o null. Se
- * entrega con los días y el nivel de ese plan de Epicuro.
+ * entrega con los días y el nivel de ese plan de Epicuro, y solo con la primera
+ * compra de ese producto (ver `acostaia.planes.regalar`).
  */
 async function entregarIaIncluida(payment, tx) {
   const codigo = payment.plan.incluyeEpicuro;
@@ -164,7 +165,10 @@ async function entregarIaIncluida(payment, tx) {
     logger.warn({ plan: payment.plan.code, incluyeEpicuro: codigo }, 'El plan incluido no es de Epicuro: no se entrega');
     return null;
   }
-  return acostaiaPlanes.entregar({ userId: payment.userId, plan: planIa }, tx);
+  return acostaiaPlanes.regalar(
+    { userId: payment.userId, plan: planIa, productCode: payment.plan.productCode ?? payment.plan.code },
+    tx,
+  );
 }
 
 /** «Cortesía (antes US$ 46.30)», sin pisar la nota que ya tuviera el pago. */

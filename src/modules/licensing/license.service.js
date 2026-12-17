@@ -568,6 +568,8 @@ async function contratoDelProducto(productCode, { pareja = false } = {}) {
       mcpCallsTotal: true,
       mcpCostCentsTotal: true,
       mcpDelivery: true,
+      // La IA del primer mes que regala (17-dic-2026), también por código.
+      incluyeEpicuro: true,
     },
   });
 
@@ -589,6 +591,8 @@ async function contratoDelProducto(productCode, { pareja = false } = {}) {
       costCentsLimitTotal: plan?.mcpCostCentsTotal ?? 0,
       delivery: plan?.mcpDelivery ?? 'INSTRUCTIONS',
     },
+    /** El plan de Epicuro que regala con la primera compra, o null. */
+    incluyeEpicuro: plan?.incluyeEpicuro ?? null,
   };
 }
 
@@ -718,7 +722,7 @@ async function canjearRegistro({ userId, registro, adjuntarGuia = false }) {
   }
 
   const token = generateOpaqueToken(32);
-  const licencia = await licenseRepository.redeem({
+  const { regalo: iaRegalada, ...licencia } = (await licenseRepository.redeem({
     codeId: registro.id,
     // El cobro que se apuntó al generar el código. Se pasa al repositorio para
     // que el pago nazca dentro de la misma transacción que la licencia: o
@@ -735,10 +739,15 @@ async function canjearRegistro({ userId, registro, adjuntarGuia = false }) {
       ...contrato.topes,
       pareja,
     },
-  });
+    // El mes de IA que regala el producto (17-dic-2026), igual que en la compra
+    // por la web: solo si es su primera licencia de este producto.
+    regalo: contrato.incluyeEpicuro
+      ? (tx) => regalarIa({ tx, userId, productCode: registro.productCode, codigo: contrato.incluyeEpicuro })
+      : null,
+  })) ?? {};
 
   // Sin licencia: otra petición canjeó el mismo código un instante antes.
-  if (!licencia) throw codigoInvalido(ERROR_CODES.LICENSE_CODE_USED);
+  if (!licencia.id) throw codigoInvalido(ERROR_CODES.LICENSE_CODE_USED);
 
   // Quien canjea el código de un administrador de país queda como cliente suyo.
   await etiquetarCliente(userId, registro.pais);
@@ -762,6 +771,8 @@ async function canjearRegistro({ userId, registro, adjuntarGuia = false }) {
     expiresAt: licencia.expiresAt,
   });
 
+  if (iaRegalada) avisarDeLaIaRegalada({ userId, planName: contrato.nombre, expiresAt: iaRegalada.expiresAt });
+
   // Un código VENDIDO es una compra: si llegó invitado, se reparten los días
   // del referido. Una cortesía no (no trajo a nadie que pagara).
   if (pago) referidosService.premiarCompra({ userId, licenseId: licencia.id });
@@ -769,6 +780,44 @@ async function canjearRegistro({ userId, registro, adjuntarGuia = false }) {
   // Con el nombre de venta: la pantalla del canje dice «Tu acceso a … está
   // activo», y sin esto ponía el código interno del producto.
   return { license: { ...licencia, productName: contrato.nombre }, connectorUrl: url };
+}
+
+/**
+ * El mes de IA que regala el producto canjeado (`incluyeEpicuro`, 17-dic-2026),
+ * dentro de la transacción del canje. Null si no le toca (ver
+ * `acostaia.planes.regalar`) o si el código no es de un plan de Epicuro.
+ */
+async function regalarIa({ tx, userId, productCode, codigo }) {
+  // eslint-disable-next-line global-require
+  const acostaiaPlanes = require('../acostaia/acostaia.planes');
+  const plan = await tx.plan.findUnique({ where: { code: codigo } });
+  if (!acostaiaPlanes.esPlanDeEpicuro(plan)) {
+    logger.warn({ productCode, incluyeEpicuro: codigo }, 'El plan incluido no es de Epicuro: no se entrega');
+    return null;
+  }
+  return acostaiaPlanes.regalar({ userId, plan, productCode }, tx);
+}
+
+/** El correo de la IA regalada, aparte del de la licencia, como en la compra por la web. */
+function avisarDeLaIaRegalada({ userId, planName, expiresAt }) {
+  prisma.user
+    .findUnique({ where: { id: userId }, select: { email: true, firstName: true } })
+    .then((usuario) =>
+      usuario?.email
+        ? sendMail({
+            to: usuario.email,
+            ...plantillas.epicuroReady({
+              buyerEmail: usuario.email,
+              firstName: usuario.firstName,
+              planName,
+              expiresAt,
+              via: 'codigo',
+              renovada: false,
+            }),
+          })
+        : null,
+    )
+    .catch((error) => logger.error({ err: error, userId }, 'No se pudo enviar el correo de la IA regalada'));
 }
 
 /**

@@ -47,8 +47,9 @@ falsificar('../src/modules/licensing/license.repository', {
 });
 falsificar('../src/modules/acostaia/acostaia.planes', {
   esPlanDeEpicuro: (plan) => plan?.kind === 'EPICURO',
-  entregar: async ({ userId, plan }) => {
-    entregasIa.push({ userId, plan: plan.code });
+  // Desde el 17-dic-2026 la IA incluida es un regalo de la primera compra.
+  regalar: async ({ userId, plan, productCode }) => {
+    entregasIa.push({ userId, plan: plan.code, productCode });
     return { nivel: plan.productCode, expiresAt: new Date(), renovada: false };
   },
 });
@@ -76,7 +77,7 @@ test('la oferta entrega la licencia y además el primer mes de IA', async () => 
   const entrega = await entregarPago({ payment: pago({ incluyeEpicuro: 'EPICURO_ESTANDAR' }), captura: {} });
   assert.equal(entrega.license.id, 'lic-1');
   assert.equal(entrega.epicuro.nivel, 'ESTANDAR');
-  assert.deepEqual(entregasIa, [{ userId: 'u1', plan: 'EPICURO_ESTANDAR' }]);
+  assert.deepEqual(entregasIa, [{ userId: 'u1', plan: 'EPICURO_ESTANDAR', productCode: 'METODO' }]);
   await new Promise((r) => setImmediate(r));
   assert.ok(correos.includes('ia'), 'sale el correo de la IA incluida');
 });

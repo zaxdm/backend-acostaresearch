@@ -165,7 +165,12 @@ const licenseRepository = {
     });
   },
 
-  redeem({ codeId, datosLicencia, pago = null }) {
+  /**
+   * `regalo` (opcional, 17-dic-2026): lo que el producto regala además, como el
+   * mes de IA. Corre en la misma transacción y ANTES de crear la licencia, para
+   * que pueda mirar si es su primera compra. Lo que devuelva va en `regalo`.
+   */
+  redeem({ codeId, datosLicencia, pago = null, regalo = null }) {
     return prisma.$transaction(async (tx) => {
       const { count } = await tx.activationCode.updateMany({
         where: { id: codeId, status: 'AVAILABLE' },
@@ -178,6 +183,8 @@ const licenseRepository = {
 
       if (count === 0) return null;
 
+      const regalado = regalo ? await regalo(tx) : null;
+
       // Se propagan tal cual los topes que vienen del plan; añadir uno nuevo no
       // obliga a tocar esta función.
       const license = await tx.license.create({
@@ -187,7 +194,7 @@ const licenseRepository = {
 
       if (pago) await tx.payment.create({ data: { ...pago, licenseId: license.id } });
 
-      return license;
+      return regalado ? { ...license, regalo: regalado } : license;
     });
   },
 

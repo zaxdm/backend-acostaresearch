@@ -51,6 +51,26 @@ const acostaiaPlanes = {
   },
 
   /**
+   * El mes de IA que regala un plan de licencia (`incluyeEpicuro`), solo con la
+   * PRIMERA compra de ese producto (17-dic-2026: «solo para los nuevos»). Se
+   * llama dentro de la transacción y ANTES de crear o alargar la licencia, así
+   * que cualquier licencia que ya tenga (vigente, vencida o revocada) es una
+   * compra anterior. Sin regalo tampoco si ya tiene un plan de Epicuro vigente:
+   * lo pagó él, y el regalo no le baja de Power a Estándar.
+   *
+   * Devuelve lo entregado o null si no le tocaba.
+   */
+  async regalar({ userId, plan, productCode }, tx) {
+    const anteriores = await tx.license.count({
+      where: { userId, productCode, acostaiaDeId: null, parejaDeId: null },
+    });
+    if (anteriores > 0) return null;
+    const actual = await tx.epicuroPlan.findUnique({ where: { userId } });
+    if (vista(actual)) return null;
+    return acostaiaPlanes.entregar({ userId, plan }, tx);
+  },
+
+  /**
    * El plan vigente de quien tiene ese correo en acostaresearch.com. Un ADMIN
    * sin plan comprado entra con Power (11-nov-2026), por un día que Epicuro
    * renueva solo al volver a preguntar: así deja de valer si pierde el rol.

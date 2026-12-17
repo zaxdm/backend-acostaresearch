@@ -30,6 +30,7 @@ const LOGO = path.join(__dirname, 'assets', 'logo-ar.png');
 const MEDIOS = {
   PAYPAL: 'PayPal',
   CULQI: 'Tarjeta o Yape (Culqi)',
+  MERCADOPAGO: 'Tarjeta o Yape (Mercado Pago)',
   YAPE: 'Yape',
   PLIN: 'Plin',
   TRANSFERENCIA: 'Transferencia bancaria',
@@ -38,7 +39,7 @@ const MEDIOS = {
 };
 
 /** Pasarelas cuyo identificador de cobro sirve al cliente para reclamar. */
-const PASARELAS = new Set(['PAYPAL', 'CULQI']);
+const PASARELAS = new Set(['PAYPAL', 'CULQI', 'MERCADOPAGO']);
 
 const COLOR = {
   texto: '#1a2233',

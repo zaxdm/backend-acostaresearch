@@ -21,13 +21,14 @@ const sustituir = (ruta, exports) => {
   require.cache[id] = { id, filename: id, loaded: true, exports };
 };
 
-// La configuración de verdad, con los cuatro medios puestos: en el `.env` de
+// La configuración de verdad, con todos los medios puestos: en el `.env` de
 // cada máquina hay unos sí y otros no.
 const envDeVerdad = require('../src/config/env');
 sustituir('../src/config/env', {
   ...envDeVerdad,
   hotmartEnabled: true,
   culqiEnabled: true,
+  mercadopagoEnabled: true,
   yape: { titular: 'Titular del env', numero: '900000000' },
   westernUnion: { activo: true, beneficiario: 'Beneficiario del env', dni: '11111111', ciudad: 'Trujillo' },
 });
@@ -72,10 +73,10 @@ test('sin tocar nada en el panel, manda el .env y todo se ofrece', async () => {
   assert.deepEqual(checkout.apagados, []);
 
   const panel = await medioService.listar();
-  assert.deepEqual(panel.map((m) => m.codigo), ['YAPE', 'WESTERN_UNION', 'HOTMART', 'CULQI']);
+  assert.deepEqual(panel.map((m) => m.codigo), ['YAPE', 'WESTERN_UNION', 'HOTMART', 'CULQI', 'MERCADOPAGO']);
   assert.ok(panel.every((m) => m.active));
-  // De Hotmart y Culqi solo se enciende y se apaga: sus llaves están en el .env.
-  assert.deepEqual(panel.map((m) => m.editable), [true, true, false, false]);
+  // De Hotmart, Culqi y Mercado Pago solo se enciende y se apaga: sus llaves están en el .env.
+  assert.deepEqual(panel.map((m) => m.editable), [true, true, false, false, false]);
 });
 
 test('lo guardado en el panel va encima del .env; lo vacío lo deja como estaba', async () => {

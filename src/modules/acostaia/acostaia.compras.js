@@ -1,5 +1,6 @@
 'use strict';
 
+const env = require('../../config/env');
 const logger = require('../../config/logger');
 const prisma = require('../../lib/prisma');
 const { AppError, NotFoundError } = require('../../shared/errors/AppError');
@@ -26,6 +27,9 @@ const acostaiaPlanes = require('./acostaia.planes');
 const PASARELA = 'CULQI';
 /** Hotmart (10-nov-2026): para los planes de Epicuro. Lleva a su página de pago y vuelve. */
 const HOTMART = 'HOTMART';
+/** Mercado Pago (17-dic-2026): como Hotmart, lleva a su página y vuelve a Epicuro. */
+const MERCADOPAGO = 'MERCADOPAGO';
+const CON_PAGINA_PROPIA = new Set([HOTMART, MERCADOPAGO]);
 
 /** Su cuenta de acostaresearch.com por el correo; `crear` la hace si no existe. */
 async function compradorDe({ email, nombre, apellido }, { crear }) {
@@ -79,12 +83,14 @@ const acostaiaCompras = {
     const orden = await paymentService.createOrder({
       userId: comprador.id,
       planCode,
-      providerCode: pasarela === HOTMART ? HOTMART : PASARELA,
+      providerCode: CON_PAGINA_PROPIA.has(pasarela) ? pasarela : PASARELA,
       discountCode,
+      // El aviso de Mercado Pago entrega; el comprador vuelve a Epicuro, no aquí.
+      ...(pasarela === MERCADOPAGO && { volverA: `${env.EPICURO_WEB_URL.replace(/\/$/, '')}/planes?pago=mercadopago` }),
     });
     return {
       orderId: orden.orderId,
-      ...(pasarela === HOTMART && { approveUrl: orden.approveUrl }),
+      ...(CON_PAGINA_PROPIA.has(pasarela) && { approveUrl: orden.approveUrl }),
       amountCents: orden.amountCents,
       currency: orden.currency,
       discount: orden.discount,

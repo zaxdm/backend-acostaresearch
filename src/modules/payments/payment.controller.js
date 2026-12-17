@@ -5,6 +5,7 @@ const { ok, created, noContent } = require('../../shared/http/apiResponse');
 const logger = require('../../config/logger');
 const paymentService = require('./payment.service');
 const hotmartWebhook = require('./hotmart.webhook');
+const mercadopagoWebhook = require('./mercadopago.webhook');
 const medioService = require('./medio.service');
 
 const paymentController = {
@@ -94,6 +95,27 @@ const paymentController = {
 
     const resultado = await hotmartWebhook.procesarAviso(req.body);
     logger.info({ evento: req.body?.event, ...resultado }, 'Hotmart: aviso procesado');
+    return ok(res, resultado);
+  }),
+
+  /**
+   * El aviso de Mercado Pago. Firma mala: 401. Un error al entregar sube como
+   * 500 a propósito: Mercado Pago reintenta lo que no recibe 200.
+   */
+  mercadopago: asyncHandler(async (req, res) => {
+    const aviso = mercadopagoWebhook.leerAviso(req.query, req.body);
+    const firmada = mercadopagoWebhook.firmaValida({
+      firma: req.get('x-signature'),
+      requestId: req.get('x-request-id'),
+      dataId: req.query['data.id'] ?? aviso.dataId,
+    });
+    if (!firmada) {
+      logger.warn({ tipo: aviso.tipo, dataId: aviso.dataId }, 'Mercado Pago: aviso con firma inválida');
+      return res.status(401).json({ success: false });
+    }
+
+    const resultado = await mercadopagoWebhook.procesarAviso(aviso);
+    logger.info({ tipo: aviso.tipo, dataId: aviso.dataId, ...resultado }, 'Mercado Pago: aviso procesado');
     return ok(res, resultado);
   }),
 

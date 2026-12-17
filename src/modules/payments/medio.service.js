@@ -25,6 +25,7 @@ const YAPE = 'YAPE';
 const WESTERN_UNION = 'WESTERN_UNION';
 const HOTMART = 'HOTMART';
 const CULQI = 'CULQI';
+const MERCADOPAGO = 'MERCADOPAGO';
 
 /** Los que tienen datos que enseñar al comprador, y por tanto que editar. */
 const CON_DATOS = [YAPE, WESTERN_UNION];
@@ -86,7 +87,12 @@ function presentar(codigo, fila) {
     default:
       return {
         codigo,
-        nombre: codigo === HOTMART ? 'Hotmart' : 'Culqi (tarjeta o Yape al instante)',
+        nombre:
+          codigo === HOTMART
+            ? 'Hotmart'
+            : codigo === MERCADOPAGO
+              ? 'Mercado Pago (tarjeta o Yape)'
+              : 'Culqi (tarjeta o Yape al instante)',
         pais: null,
         moneda: 'PEN',
         active,
@@ -107,6 +113,7 @@ function configurados() {
     ...(env.westernUnion.activo ? [WESTERN_UNION] : []),
     ...(env.hotmartEnabled ? [HOTMART] : []),
     ...(env.culqiEnabled ? [CULQI] : []),
+    ...(env.mercadopagoEnabled ? [MERCADOPAGO] : []),
   ];
 }
 
@@ -121,6 +128,7 @@ const medioService = {
   WESTERN_UNION,
   HOTMART,
   CULQI,
+  MERCADOPAGO,
 
   /** Todos, para el panel del dueño. */
   async listar() {

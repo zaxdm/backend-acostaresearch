@@ -155,7 +155,7 @@ const paymentRepository = {
     return prisma.payment.findMany({
       where: {
         userId,
-        NOT: { provider: { in: ['PAYPAL', 'CULQI'] }, status: { in: ['PENDING', 'CANCELLED'] } },
+        NOT: { provider: { in: ['PAYPAL', 'CULQI', 'MERCADOPAGO'] }, status: { in: ['PENDING', 'CANCELLED'] } },
       },
       select: paymentSelect,
       orderBy: { createdAt: 'desc' },
@@ -273,12 +273,12 @@ const paymentRepository = {
 
   /**
    * Cierra las órdenes de pasarela que nadie terminó antes de `antesDe`. Solo
-   * PayPal y Culqi: un Yape pendiente es un comprobante esperando revisión y
+   * PayPal, Culqi y Mercado Pago: un Yape pendiente es un comprobante esperando revisión y
    * no caduca. El motivo que ya tuvieran (tarjeta rechazada) se respeta.
    */
   async cancelAbandoned({ antesDe }) {
     const where = {
-      provider: { in: ['PAYPAL', 'CULQI'] },
+      provider: { in: ['PAYPAL', 'CULQI', 'MERCADOPAGO'] },
       status: 'PENDING',
       createdAt: { lt: antesDe },
     };

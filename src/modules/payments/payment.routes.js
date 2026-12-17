@@ -30,6 +30,9 @@ router.post('/hotmart/webhook', paymentController.hotmart);
 // firmado, así que solo se usa el id del evento y el evento se lee de Culqi.
 router.post('/culqi/webhook', paymentController.culqi);
 
+// El aviso de Mercado Pago: sin sesión. Ver `mercadopago.webhook`.
+router.post('/mercadopago/webhook', paymentController.mercadopago);
+
 // Público: la web de venta necesita saber si hay pago en línea sin pedir sesión.
 router.get('/providers', paymentController.providers);
 

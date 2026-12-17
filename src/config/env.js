@@ -338,6 +338,17 @@ const schema = z.object({
   // en `modules/payments/providers/hotmart.productos`.
   HOTMART_HOTTOK: vacioComoAusente(z.string().trim().min(10)),
 
+  // ── Pasarela de pago (Mercado Pago, Checkout Pro) ───────────────────────
+  // Reemplaza a Culqi (17-dic-2026). Se cobra en la página de Mercado Pago: el
+  // Access Token (APP_USR-… o TEST-…, de «Tus integraciones») no sale de este
+  // servidor. La pública se guarda por si un día se usa su formulario; hoy no
+  // viaja al navegador. La clave secreta del webhook (Webhooks → Configurar
+  // notificaciones) firma cada aviso; sin ella el aviso se acepta igual, porque
+  // nunca se cree lo que dice: el pago se consulta siempre a la API.
+  MERCADOPAGO_ACCESS_TOKEN: vacioComoAusente(z.string().trim()),
+  MERCADOPAGO_PUBLIC_KEY: vacioComoAusente(z.string().trim()),
+  MERCADOPAGO_WEBHOOK_SECRET: vacioComoAusente(z.string().trim()),
+
   // ── Pago manual (Yape o transferencia) ──────────────────────────────────
   // El comprador paga con el QR y sube la captura; un administrador la mira y
   // activa el acceso. Es la vía principal en Perú, donde PayPal es minoritario.
@@ -824,6 +835,8 @@ const env = Object.freeze({
   // con una secreta real genera tokens que el cobro rechaza siempre.
   culqiEnabled: llavesCulqiValidas(raw.CULQI_PUBLIC_KEY, raw.CULQI_SECRET_KEY),
   hotmartEnabled: Boolean(raw.HOTMART_HOTTOK),
+  // Sin forma de token no se ofrece: una llave mal pegada no tumba el arranque.
+  mercadopagoEnabled: /^(APP_USR|TEST)-\S{10,}$/.test(raw.MERCADOPAGO_ACCESS_TOKEN ?? ''),
   // El pago manual no depende de credenciales: basta con que haya un QR en la
   // web. Estos datos son solo el texto que lo acompaña.
   yape: {

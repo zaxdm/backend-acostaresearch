@@ -3,6 +3,7 @@
 const { paypalProvider } = require('./paypal.provider');
 const { culqiProvider } = require('./culqi.provider');
 const { hotmartProvider } = require('./hotmart.provider');
+const { mercadopagoProvider } = require('./mercadopago.provider');
 
 /**
  * Registro de pasarelas.
@@ -45,6 +46,7 @@ const PROVIDERS = Object.freeze({
   [paypalProvider.code]: paypalProvider,
   [culqiProvider.code]: culqiProvider,
   [hotmartProvider.code]: hotmartProvider,
+  [mercadopagoProvider.code]: mercadopagoProvider,
 });
 
 function getProvider(code) {

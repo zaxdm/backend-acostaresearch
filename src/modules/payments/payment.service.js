@@ -188,6 +188,15 @@ async function cobrar({ provider, orderId, userId, pagoParaPasarela, filas, dato
   return captura;
 }
 
+/**
+ * Mercado Pago: la verificación del banco se abre en una URL suya, dentro de
+ * nuestra ventana. El navegador necesita esa URL y el id de la orden para
+ * confirmar al terminar. Culqi no manda nada: su 3DS lo abre su librería.
+ */
+function verificacionDe(captura) {
+  return captura.verificacion ? { verificacion: captura.verificacion } : {};
+}
+
 /** Lo entregado por una fila del carrito, con el producto al que corresponde. */
 function lineaEntregada(fila, entrega) {
   return { plan: { code: fila.plan.code, name: fila.plan.name }, ...entrega };
@@ -240,7 +249,7 @@ async function capturarCarrito({ provider, orderId, userId, cartId, datosDelCobr
   });
 
   if (captura.requiresAuthentication) {
-    return { alreadyProcessed: false, requiresAuthentication: true };
+    return { alreadyProcessed: false, requiresAuthentication: true, ...verificacionDe(captura) };
   }
 
   const items = [];
@@ -315,7 +324,7 @@ const paymentService = {
    * importe, que lo calcula el servidor a partir del plan. El navegador manda
    * el código del plan, nunca el precio.
    */
-  async createOrder({ userId, email, planCode, providerCode, discountCode }) {
+  async createOrder({ userId, email, planCode, providerCode, discountCode, volverA }) {
     const provider = obtenerPasarela(providerCode);
 
     const plan = await billingRepository.findPlanByCode(planCode);
@@ -353,7 +362,9 @@ const paymentService = {
 
     let orden;
     try {
-      orden = await provider.createOrder({ plan, amountCents, referencia: userId });
+      // `volverA`: adónde regresa el comprador desde la página de la pasarela
+      // (Mercado Pago). Solo lo manda el servidor (Epicuro), nunca el navegador.
+      orden = await provider.createOrder({ plan, amountCents, referencia: userId, volverA });
     } catch (error) {
       logger.error(
         { err: error, detalle: error.body, userId, plan: plan.code },
@@ -563,7 +574,7 @@ const paymentService = {
     });
 
     if (captura.requiresAuthentication) {
-      return { alreadyProcessed: false, requiresAuthentication: true };
+      return { alreadyProcessed: false, requiresAuthentication: true, ...verificacionDe(captura) };
     }
 
     // Un plan de licencia entrega acceso al conector; uno de palabras, una

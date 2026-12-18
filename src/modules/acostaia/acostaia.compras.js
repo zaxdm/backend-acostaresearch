@@ -1,6 +1,5 @@
 'use strict';
 
-const env = require('../../config/env');
 const logger = require('../../config/logger');
 const prisma = require('../../lib/prisma');
 const { AppError, NotFoundError } = require('../../shared/errors/AppError');
@@ -27,9 +26,12 @@ const acostaiaPlanes = require('./acostaia.planes');
 const PASARELA = 'CULQI';
 /** Hotmart (10-nov-2026): para los planes de Epicuro. Lleva a su página de pago y vuelve. */
 const HOTMART = 'HOTMART';
-/** Mercado Pago (17-dic-2026): como Hotmart, lleva a su página y vuelve a Epicuro. */
+/**
+ * Mercado Pago (17-dic-2026): reemplaza a Culqi. Como Culqi, se cobra dentro de
+ * la página de Epicuro (campos seguros, Yape con código, 3-D Secure en un iframe).
+ */
 const MERCADOPAGO = 'MERCADOPAGO';
-const CON_PAGINA_PROPIA = new Set([HOTMART, MERCADOPAGO]);
+const EN_LA_PAGINA = new Set([PASARELA, MERCADOPAGO]);
 
 /** Su cuenta de acostaresearch.com por el correo; `crear` la hace si no existe. */
 async function compradorDe({ email, nombre, apellido }, { crear }) {
@@ -83,14 +85,12 @@ const acostaiaCompras = {
     const orden = await paymentService.createOrder({
       userId: comprador.id,
       planCode,
-      providerCode: CON_PAGINA_PROPIA.has(pasarela) ? pasarela : PASARELA,
+      providerCode: pasarela === HOTMART || pasarela === MERCADOPAGO ? pasarela : PASARELA,
       discountCode,
-      // El aviso de Mercado Pago entrega; el comprador vuelve a Epicuro, no aquí.
-      ...(pasarela === MERCADOPAGO && { volverA: `${env.EPICURO_WEB_URL.replace(/\/$/, '')}/planes?pago=mercadopago` }),
     });
     return {
       orderId: orden.orderId,
-      ...(CON_PAGINA_PROPIA.has(pasarela) && { approveUrl: orden.approveUrl }),
+      ...(pasarela === HOTMART && { approveUrl: orden.approveUrl }),
       amountCents: orden.amountCents,
       currency: orden.currency,
       discount: orden.discount,
@@ -103,20 +103,26 @@ const acostaiaCompras = {
    * entrega lo de siempre. Devuelve la licencia comprada, para que Epicuro la
    * vincule al momento.
    */
-  async cobrar({ email, orderId, token, deviceFingerprint, authentication3DS }) {
+  async cobrar({ email, orderId, token, deviceFingerprint, authentication3DS, pasarela, mercadopago }) {
     const comprador = await compradorDe({ email }, { crear: false });
+    const conMercadoPago = pasarela === MERCADOPAGO;
     const resultado = await paymentService.captureOrder({
       userId: comprador.id,
       orderId,
-      providerCode: PASARELA,
-      datosDelCobro: {
-        token,
-        email: email.trim().toLowerCase().slice(0, 50),
-        ...(deviceFingerprint && { deviceFingerprint }),
-        ...(authentication3DS && { authentication3DS }),
-      },
+      providerCode: EN_LA_PAGINA.has(pasarela) ? pasarela : PASARELA,
+      datosDelCobro: conMercadoPago
+        ? { mercadopago }
+        : {
+            token,
+            email: email.trim().toLowerCase().slice(0, 50),
+            ...(deviceFingerprint && { deviceFingerprint }),
+            ...(authentication3DS && { authentication3DS }),
+          },
     });
-    if (resultado.requiresAuthentication) return { requiresAuthentication: true };
+    if (resultado.requiresAuthentication) {
+      // Mercado Pago: la página del banco que Epicuro abre en su ventana.
+      return { requiresAuthentication: true, ...(resultado.verificacion && { verificacion: resultado.verificacion }) };
+    }
     return {
       requiresAuthentication: false,
       alreadyProcessed: Boolean(resultado.alreadyProcessed),
@@ -190,10 +196,16 @@ const acostaiaCompras = {
     };
   },
 
-  /** La llave pública de Culqi (no protege nada por sí sola), o null si no está activo. */
+  /**
+   * Las llaves públicas (no protegen nada por sí solas): `publicKey` la de Culqi y
+   * `mercadopago` la de Mercado Pago, que manda si está. null si no hay ninguna.
+   */
   pasarela() {
-    const culqi = paymentService.listProviders().find((p) => p.code === PASARELA);
-    return culqi?.publicKey ? { publicKey: culqi.publicKey } : null;
+    const activos = paymentService.listProviders();
+    const culqi = activos.find((p) => p.code === PASARELA)?.publicKey ?? null;
+    const mercadopago = activos.find((p) => p.code === MERCADOPAGO)?.publicKey ?? null;
+    if (!culqi && !mercadopago) return null;
+    return { publicKey: culqi, ...(mercadopago && { mercadopago }) };
   },
 };
 

@@ -69,6 +69,30 @@ const autenticacion3DS = z
  * `.default({})`: una confirmación sin cuerpo sigue siendo válida, como hasta
  * ahora con PayPal.
  */
+/**
+ * Mercado Pago dentro de nuestra ventana (17-dic-2026): el token de sus campos
+ * seguros o de Yape, o, tras la verificación del banco, el id de la orden que
+ * hay que leer. El importe tampoco viaja aquí. Lo usan /planes y Epicuro.
+ */
+const datosMercadoPagoSchema = z
+  .object({
+    medio: z.enum(['tarjeta', 'yape']).optional(),
+    token: z.string().trim().regex(/^[A-Za-z0-9-]{16,80}$/, 'Token de pago no válido.').optional(),
+    metodo: z.string().trim().regex(/^[a-z_]{2,30}$/).optional(),
+    tipo: z.enum(['credit_card', 'debit_card', 'prepaid_card']).optional(),
+    cuotas: z.number().int().min(1).max(36).optional(),
+    documento: z
+      .object({
+        tipo: z.enum(['DNI', 'C.E', 'RUC', 'Otro']),
+        numero: z.string().trim().regex(/^[0-9A-Za-z]{5,20}$/, 'Número de documento no válido.'),
+      })
+      .optional(),
+    celular: z.string().trim().regex(/^9\d{8}$/, 'Celular de Yape no válido.').optional(),
+    orden: z.string().trim().regex(/^ORD[A-Z0-9]{6,60}$/).optional(),
+  })
+  .strict()
+  .refine((d) => d.orden || d.medio === 'yape' || (d.metodo && d.tipo), 'Faltan datos de la tarjeta.');
+
 const captureBodySchema = z
   .object({
     token: z
@@ -80,28 +104,7 @@ const captureBodySchema = z
     email: z.string().trim().toLowerCase().email('Correo no válido.').max(50).optional(),
     deviceFingerprint: z.string().trim().max(100).optional(),
     authentication3DS: autenticacion3DS.optional(),
-    // Mercado Pago dentro de nuestra ventana (17-dic-2026): el token de sus
-    // campos seguros o de Yape, o, tras la verificación del banco, el id de la
-    // orden que hay que leer. El importe tampoco viaja aquí.
-    mercadopago: z
-      .object({
-        medio: z.enum(['tarjeta', 'yape']).optional(),
-        token: z.string().trim().regex(/^[A-Za-z0-9-]{16,80}$/, 'Token de pago no válido.').optional(),
-        metodo: z.string().trim().regex(/^[a-z_]{2,30}$/).optional(),
-        tipo: z.enum(['credit_card', 'debit_card', 'prepaid_card']).optional(),
-        cuotas: z.number().int().min(1).max(36).optional(),
-        documento: z
-          .object({
-            tipo: z.enum(['DNI', 'C.E', 'RUC', 'Otro']),
-            numero: z.string().trim().regex(/^[0-9A-Za-z]{5,20}$/, 'Número de documento no válido.'),
-          })
-          .optional(),
-        celular: z.string().trim().regex(/^9\d{8}$/, 'Celular de Yape no válido.').optional(),
-        orden: z.string().trim().regex(/^ORD[A-Z0-9]{6,60}$/).optional(),
-      })
-      .strict()
-      .refine((d) => d.orden || d.medio === 'yape' || (d.metodo && d.tipo), 'Faltan datos de la tarjeta.')
-      .optional(),
+    mercadopago: datosMercadoPagoSchema.optional(),
     // Cobro mensual con tarjeta (10-nov-2026): solo en los planes que se
     // renuevan. `acepta` es la casilla «autorizo el cobro de cada mes». Los
     // demás datos son opcionales desde el 10-nov-2026: la web ya no los pide;
@@ -142,6 +145,7 @@ module.exports = {
   createOrderSchema,
   orderParamsSchema,
   captureBodySchema,
+  datosMercadoPagoSchema,
   cancelBodySchema,
   providerQuerySchema,
   paymentIdParamSchema,

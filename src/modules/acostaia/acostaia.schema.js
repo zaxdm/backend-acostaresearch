@@ -1,6 +1,7 @@
 'use strict';
 
 const { z } = require('zod');
+const { datosMercadoPagoSchema } = require('../payments/payment.schema');
 
 /**
  * El id del usuario en AcostaIA. Lo genera aquel sistema; aquí solo se exige
@@ -112,6 +113,9 @@ const cobrarCompraSchema = z.object({
     })
     .strict()
     .optional(),
+  // Mercado Pago (17-dic-2026): con qué se cobra y sus datos; sin `pasarela`, Culqi.
+  pasarela: z.enum(['CULQI', 'MERCADOPAGO']).optional(),
+  mercadopago: datosMercadoPagoSchema.optional(),
 });
 
 /**

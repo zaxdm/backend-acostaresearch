@@ -37,6 +37,7 @@ sustituir('../src/lib/prisma', {
 });
 
 let respuestaCobro = { license: { id: 'L9', productCode: 'METODO_TESIS' } };
+let activos = [{ code: 'CULQI', publicKey: 'pk_test_x' }];
 sustituir('../src/modules/payments/payment.service', {
   createOrder: async (datos) => {
     estado.ordenes.push(datos);
@@ -53,7 +54,7 @@ sustituir('../src/modules/payments/payment.service', {
     estado.cobros.push(datos);
     return respuestaCobro;
   },
-  listProviders: () => [{ code: 'CULQI', publicKey: 'pk_test_x' }],
+  listProviders: () => activos,
 });
 
 const compras = require('../src/modules/acostaia/acostaia.compras');
@@ -64,6 +65,7 @@ test.beforeEach(() => {
   estado.cobros.length = 0;
   estado.borrados.length = 0;
   respuestaCobro = { license: { id: 'L9', productCode: 'METODO_TESIS' } };
+  activos = [{ code: 'CULQI', publicKey: 'pk_test_x' }];
 });
 
 test('con cuenta: la orden va por Culqi a su nombre; el precio no viaja', async () => {
@@ -140,4 +142,43 @@ test('cobrar un plan de Epicuro devuelve el nivel y hasta cuándo', async () => 
   const r = await compras.cobrar({ email: 'ana@gmail.com', orderId: 'cq_1', token: 'tkn_test_a' });
   assert.deepEqual(r.epicuro, { nivel: 'POWER', expiresAt: vence });
   assert.equal(r.licenseId, null);
+});
+
+// ── Mercado Pago dentro de la página de Epicuro (17-dic-2026) ──────────────
+
+test('Mercado Pago: la orden va por Mercado Pago, sin página aparte', async () => {
+  estado.usuarios.push({ id: 'u-ana', email: 'ana@gmail.com', status: 'ACTIVE', deletedAt: null });
+  const orden = await compras.orden({ email: 'ana@gmail.com', planCode: 'EPICURO_ESTANDAR', pasarela: 'MERCADOPAGO' });
+  assert.deepEqual(estado.ordenes[0], {
+    userId: 'u-ana',
+    planCode: 'EPICURO_ESTANDAR',
+    providerCode: 'MERCADOPAGO',
+    discountCode: undefined,
+  });
+  assert.equal(orden.approveUrl, undefined, 'se paga en la página de Epicuro');
+});
+
+test('Mercado Pago: cobra con sus datos y no con los de Culqi', async () => {
+  estado.usuarios.push({ id: 'u-ana', email: 'ana@gmail.com', status: 'ACTIVE', deletedAt: null });
+  const mercadopago = { medio: 'yape', token: 'abcdef0123456789abcd', celular: '987654321' };
+  await compras.cobrar({ email: 'ana@gmail.com', orderId: 'mp_1', pasarela: 'MERCADOPAGO', mercadopago, token: 'tkn_test_a' });
+  assert.equal(estado.cobros[0].providerCode, 'MERCADOPAGO');
+  assert.deepEqual(estado.cobros[0].datosDelCobro, { mercadopago });
+});
+
+test('Mercado Pago: si el banco pide verificar, devuelve su página', async () => {
+  estado.usuarios.push({ id: 'u-ana', email: 'ana@gmail.com', status: 'ACTIVE', deletedAt: null });
+  const verificacion = { url: 'https://www.mercadopago.com.pe/3ds/x', orden: 'ORD01ABCDEF' };
+  respuestaCobro = { requiresAuthentication: true, verificacion };
+  const r = await compras.cobrar({ email: 'ana@gmail.com', orderId: 'mp_1', pasarela: 'MERCADOPAGO', mercadopago: { orden: 'ORD01ABCDEF' } });
+  assert.deepEqual(r, { requiresAuthentication: true, verificacion });
+});
+
+test('llaves: Mercado Pago aparte de la de Culqi; null si no hay ninguna', () => {
+  activos = [{ code: 'CULQI', publicKey: 'pk_test_x' }, { code: 'MERCADOPAGO', publicKey: 'APP_USR-pub' }];
+  assert.deepEqual(compras.pasarela(), { publicKey: 'pk_test_x', mercadopago: 'APP_USR-pub' });
+  activos = [{ code: 'MERCADOPAGO', publicKey: 'APP_USR-pub' }];
+  assert.deepEqual(compras.pasarela(), { publicKey: null, mercadopago: 'APP_USR-pub' });
+  activos = [{ code: 'PAYPAL' }];
+  assert.equal(compras.pasarela(), null);
 });

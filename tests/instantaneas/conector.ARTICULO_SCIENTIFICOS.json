@@ -1106,7 +1106,7 @@
   {
     "nombre": "humanizar_mi_documento",
     "titulo": "Guardar los párrafos humanizados del documento subido",
-    "descripcion": "Guarda el texto nuevo de párrafos del Word que el tesista subió (el que muestra \"ver_mi_documento\"), para humanizarlo, mejorar su redacción o levantar una observación. Recibe cada párrafo con su número y su texto completo, hasta 40 por llamada, y en \"deshacer\" los números de los que vuelven a su texto original. El Word subido no se sobrescribe: el servidor escribe los párrafos nuevos al descargarlo con \"enlace_del_word\", con el mismo estilo, letra, cursivas y notas al pie. Qué rechaza: un párrafo que cambia cifras o años, lo que va entre comillas o los apellidos citados; que añade corchetes o avisos; que pierde o añade marcas de cita [AR…] o [FALTA FUENTE], o citas de Zotero y Mendeley («[1]», «(Tinto, 1975)»), que se copian tal cual junto a su afirmación; y títulos, tablas, rótulos, referencias o párrafos marcados [no se reescribe]. Un párrafo se parte en dos con [APARTE] donde va el corte. Qué devuelve: los guardados, los rechazados con su motivo, avisos sobre el estilo y las muletillas de todo lo humanizado. Se usa por bloques de hasta 10 párrafos, según el modo elegido por el tesista: revisar cada bloque y guardar solo lo que apruebe, revisar el primero y guardar seguido, o hacerlo todo y revisar al final; con un reporte de IA subido, lo marcado se guarda de una vez. Un Word distinto se sube con el enlace de \"subir_mi_documento\". Es SOLO PARA EL WORD SUBIDO: el texto guardado en el método se lee con \"ver_capitulo\" y se guarda con \"guardar_capitulo\", sin descargar ni volver a subir nada. En IEEE, si cambia el orden de las citas, el tesista pulsa Refresh en la pestaña de Zotero de su Word para renumerar.",
+    "descripcion": "Guarda el texto nuevo de párrafos del Word que el tesista subió (el que muestra \"ver_mi_documento\"), para humanizarlo, mejorar su redacción o levantar una observación. Recibe cada párrafo con su número y su texto completo, hasta 40 por llamada, y en \"deshacer\" los números de los que vuelven a su texto original. El Word subido no se sobrescribe: el servidor escribe los párrafos nuevos al descargarlo con \"enlace_del_word\", con el mismo estilo, letra, cursivas y notas al pie. Qué rechaza: un párrafo que cambia cifras o años, lo que va entre comillas o los apellidos citados; que añade corchetes o avisos; que pierde o añade marcas de cita [AR…] o [FALTA FUENTE], o citas de Zotero y Mendeley («[1]», «(Tinto, 1975)»), que se copian tal cual junto a su afirmación; y títulos, tablas, rótulos, referencias o párrafos marcados [no se reescribe]. Un dato nuevo solo entra si el tesista aprobó ese párrafo y va en \"material\" con su origen. Un párrafo se parte en dos con [APARTE] donde va el corte. Qué devuelve: los guardados, los rechazados con su motivo, avisos sobre el estilo y las muletillas de todo lo humanizado. Se usa por bloques de hasta 10 párrafos, según el modo elegido por el tesista: revisar cada bloque y guardar solo lo que apruebe, revisar el primero y guardar seguido, o hacerlo todo y revisar al final; con un reporte de IA subido, lo marcado se guarda de una vez. Un Word distinto se sube con el enlace de \"subir_mi_documento\". Es SOLO PARA EL WORD SUBIDO: el texto guardado en el método se lee con \"ver_capitulo\" y se guarda con \"guardar_capitulo\", sin descargar ni volver a subir nada. En IEEE, si cambia el orden de las citas, el tesista pulsa Refresh en la pestaña de Zotero de su Word para renumerar.",
     "esquema": {
       "type": "object",
       "properties": {
@@ -1137,6 +1137,43 @@
                   "maxLength": 400
                 },
                 "description": "Solo al bajar la similitud: los tramos de este párrafo que de verdad tienen que quedar tal cual (el título de una tesis que la guía exige citar entero). Copiados igual que en el texto. Las cifras, las fechas y lo que va entre comillas ya no cuentan. Un nombre de institución o de norma NO va aquí: se abrevia o se reordena."
+              },
+              "material": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 6,
+                "description": "Solo si el tesista aprobó en el chat ESTE párrafo con datos que no estaban en su Word. De dónde sale cada uno.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "tipo": {
+                      "type": "string",
+                      "enum": [
+                        "caso",
+                        "fuente"
+                      ],
+                      "description": "\"caso\": lo contó él. \"fuente\": una publicación."
+                    },
+                    "origen": {
+                      "type": "string",
+                      "minLength": 3,
+                      "maxLength": 400,
+                      "description": "En \"fuente\", autores, año y su clave [AR…], DOI o enlace. En \"caso\", qué es y quién lo contó."
+                    },
+                    "datos": {
+                      "type": "string",
+                      "minLength": 3,
+                      "maxLength": 1500,
+                      "description": "Los datos usados, con sus cifras iguales que en el párrafo."
+                    }
+                  },
+                  "required": [
+                    "tipo",
+                    "origen",
+                    "datos"
+                  ],
+                  "additionalProperties": false
+                }
               }
             },
             "required": [

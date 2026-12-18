@@ -574,7 +574,9 @@ async function verEnSuTurno(userId, productCode, { desde = 1, soloMarcados = fal
   const conReporteIa = soloMarcados && tipoReporte === 'ia' ? await reporteIaVigente(proyecto.id) : null;
   if (soloMarcados && pausarGenerico && (tipoReporte === 'todo' || (tipoReporte === 'ia' && (conReporteIa || enRojo === 0)))) {
     const estado = await controlDelDocumento(proyecto.id, buffer);
-    if (!comun.humanizados && !estado.genericoAvisado && !estado.sinMaterial && controlIa.textoGenerico(prosaParaAviso())) {
+    // Lo guardado con material del tesista no cuenta como decisión de seguir sin él con el resto.
+    const sinPausar = Object.values(reescritos).some((r) => !r.material);
+    if (!sinPausar && !estado.genericoAvisado && !estado.sinMaterial && controlIa.textoGenerico(prosaParaAviso())) {
       if (sinMaterial && estado.genericoPausaMostrada) {
         estado.sinMaterial = true;
       } else {
@@ -982,6 +984,7 @@ async function humanizarEnSuTurno(userId, productCode, cambios, deshacer, { estr
   const rechazados = [];
   const avisos = [];
   const nuevos = [];
+  const porCitar = [];
   let guardados = 0;
   let deshechos = 0;
 
@@ -1029,7 +1032,7 @@ async function humanizarEnSuTurno(userId, productCode, cambios, deshacer, { estr
     deshechos += 1;
   }
 
-  for (const { p, texto: tal, intocables } of cambios) {
+  for (const { p, texto: tal, intocables, material: aportado } of cambios) {
     const id = Number(p);
     const parrafo = parrafos.get(id);
     const rechazar = (motivo) => rechazados.push({ p, motivo });
@@ -1091,7 +1094,14 @@ async function humanizarEnSuTurno(userId, productCode, cambios, deshacer, { estr
       continue;
     }
 
-    const motivo = reescritura.comprobarReescritura(parrafo.texto, limpio);
+    // El material ya guardado con el párrafo sigue valiendo si se retoca después.
+    const material = aportado?.length ? aportado : reescritos[id]?.material;
+    const declarado = reescritura.materialDeclarado(material);
+    if (declarado.motivo) {
+      rechazar(declarado.motivo);
+      continue;
+    }
+    const motivo = reescritura.comprobarReescritura(parrafo.texto, limpio, { material: declarado.texto });
     if (motivo) {
       rechazar(motivo);
       continue;
@@ -1131,7 +1141,10 @@ async function humanizarEnSuTurno(userId, productCode, cambios, deshacer, { estr
       at: new Date().toISOString(),
       // Para no volver a pedir un párrafo que pasó con un tramo que no se puede cambiar.
       ...(intocables?.length ? { intocables } : {}),
+      // De dónde salió lo que no estaba en su Word: lo declara el modelo, el servidor no lo verifica.
+      ...(material?.length ? { material } : {}),
     };
+    if (material?.some((m) => m.tipo === 'fuente') && antes.length === 0) porCitar.push(id);
     if (antes.length > 0) citados[id] = texto;
     guardados += 1;
     nuevos.push(id);
@@ -1174,6 +1187,7 @@ async function humanizarEnSuTurno(userId, productCode, cambios, deshacer, { estr
     marcadosPor: porIa.length > 0 ? 'ia' : marcados ? 'rojo' : null,
     huella: conHuella,
     pruebaIa,
+    porCitar,
   };
 }
 

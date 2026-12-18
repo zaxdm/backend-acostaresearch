@@ -234,3 +234,26 @@ test('al corregir un dato (cifras: false) las cifras pueden cambiar, y lo demás
     'los apellidos citados siguen protegidos',
   );
 });
+
+test('con material declarado solo entran sus cifras y sus autores; sin él, ninguno', () => {
+  const original = 'Los sistemas de inteligencia artificial presentan límites relacionados con los datos y el diseño.';
+  const nuevo = 'Walters y Wilder (2023) revisaron 636 referencias dadas por un sistema, y el 55 % de las de una versión no existía.';
+  const material = [{ tipo: 'fuente', origen: 'Walters y Wilder (2023), 10.1038/s41598-023-41032-5', datos: '636 referencias; 55 % no existía' }];
+  const { texto } = reescritura.materialDeclarado(material);
+  assert.match(reescritura.comprobarReescritura(original, nuevo), /no está en el original: no se añaden datos/);
+  assert.equal(reescritura.comprobarReescritura(original, nuevo, { material: texto }), null);
+  assert.match(reescritura.comprobarReescritura(original, nuevo.replace('55', '65'), { material: texto }), /«65».*"material"/);
+  assert.match(reescritura.comprobarReescritura(original, nuevo.replace('Wilder', 'Pérez'), { material: texto }), /«Pérez»/);
+  assert.match(reescritura.comprobarReescritura(`${original} Son 40 casos.`, nuevo, { material: texto }), /falta la cifra «40»/);
+  assert.match(reescritura.comprobarReescritura(original, nuevo.replace('636', '41032'), { material: texto }), /«41032»/, 'un DOI no autoriza cifras');
+});
+
+test('el material dice de dónde sale: una fuente sin clave, DOI ni enlace no vale; un caso sí', () => {
+  const m = (tipo, origen, datos = '12 familias') => reescritura.materialDeclarado([{ tipo, origen, datos }]);
+  assert.match(m('fuente', 'Pérez (2020)').motivo, /clave \[AR…\], DOI ni enlace/);
+  assert.equal(m('fuente', 'Pérez (2020) [AR11111111]').motivo, undefined);
+  assert.equal(m('fuente', 'INEI (2020) https://www.inei.gob.pe/x').motivo, undefined);
+  assert.equal(m('caso', 'Lo contó el tesista: su aula de 2024').motivo, undefined);
+  assert.match(m('caso', ' ').motivo, /origen/);
+  assert.equal(reescritura.materialDeclarado(undefined).texto, null);
+});

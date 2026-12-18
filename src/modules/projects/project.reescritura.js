@@ -782,8 +782,11 @@ function apellidosCitados(texto) {
  * `{ cifras: false }` deja cambiar las cifras: solo para corregir el contenido
  * de un capítulo guardado a pedido del autor (`reescribir_parrafos` con
  * `corregirDatos`), nunca al humanizar. Lo demás se sigue comprobando.
+ *
+ * `{ material }` es lo que el tesista aportó o aprobó para este párrafo (ver
+ * `materialDeclarado`): solo entran las cifras y los autores que estén ahí.
  */
-function comprobarReescritura(original, nuevo, { cifras = true } = {}) {
+function comprobarReescritura(original, nuevo, { cifras = true, material = null } = {}) {
   const limpio = documento.sinMarcas(String(nuevo).replace(APARTE, ' '));
 
   if (cifras) {
@@ -792,7 +795,12 @@ function comprobarReescritura(original, nuevo, { cifras = true } = {}) {
     for (const [cifra, n] of antes) {
       if ((despues.get(cifra) ?? 0) < n) return `falta la cifra «${cifra}» del original: las cifras y los años no se cambian`;
     }
+    const declaradas = new Set(material?.match(CIFRAS) ?? []);
     for (const [cifra, n] of despues) {
+      if (declaradas.has(cifra)) continue;
+      if (material && (antes.get(cifra) ?? 0) < n) {
+        return `aparece la cifra «${cifra}», que no está en el original ni en los "datos" de su "material": no se añaden datos`;
+      }
       if ((antes.get(cifra) ?? 0) < n) return `aparece la cifra «${cifra}», que no está en el original: no se añaden datos`;
     }
   }
@@ -808,6 +816,13 @@ function comprobarReescritura(original, nuevo, { cifras = true } = {}) {
   const apellidosNuevos = new Set(limpio.match(APELLIDO) ?? []);
   for (const apellido of apellidosCitados(original)) {
     if (!apellidosNuevos.has(apellido)) return `falta «${apellido}», que está citado en el original`;
+  }
+
+  if (material) {
+    const declarados = new Set([...(original.match(APELLIDO) ?? []), ...(material.match(APELLIDO) ?? [])]);
+    for (const apellido of apellidosCitados(limpio)) {
+      if (!declarados.has(apellido)) return `cita a «${apellido}», que no está en el original ni en su "material"`;
+    }
   }
 
   const corchetesOriginales = new Set((original.match(CORCHETES) ?? []).map(documento.esqueleto));
@@ -829,7 +844,31 @@ function comprobarReescritura(original, nuevo, { cifras = true } = {}) {
   return null;
 }
 
+const CLAVE_AR = /\bAR[0-9A-F]{8}\b/gi;
+const ENLACE_O_DOI = /https?:\/\/\S+|\b10\.\d{4,9}\/\S+/gi;
+
+/**
+ * El material nuevo de un párrafo: `[{ tipo: 'caso' | 'fuente', origen, datos }]`.
+ *
+ * Devuelve `{ motivo }` si falta de dónde sale algo, o `{ texto }` con lo que se puede usar.
+ * Las cifras de un DOI, un enlace o una clave [AR…] no son datos: no autorizan ninguna.
+ */
+function materialDeclarado(material) {
+  if (!material?.length) return { texto: null };
+  for (const m of material) {
+    const origen = String(m.origen ?? '').trim();
+    if (!origen || !String(m.datos ?? '').trim()) return { motivo: 'su "material" no dice el origen o los datos' };
+    if (m.tipo === 'fuente' && origen.search(CLAVE_AR) < 0 && origen.search(ENLACE_O_DOI) < 0) {
+      return { motivo: `la fuente «${origen.slice(0, 60)}» no trae clave [AR…], DOI ni enlace: sin eso no se puede comprobar` };
+    }
+  }
+  return {
+    texto: material.map((m) => `${m.origen} ${m.datos}`).join(' ').replace(ENLACE_O_DOI, ' ').replace(CLAVE_AR, ' '),
+  };
+}
+
 module.exports = {
+  materialDeclarado,
   reescribir,
   probar,
   probador,

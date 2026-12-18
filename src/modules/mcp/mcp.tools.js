@@ -184,6 +184,29 @@ const CAMPO_INTOCABLES = {
     'que va entre comillas ya no cuentan. Un nombre de institución o de norma NO va aquí: se abrevia o se reordena.',
 };
 
+const CAMPO_MATERIAL = {
+  type: 'array',
+  minItems: 1,
+  maxItems: 6,
+  description:
+    'Solo si el tesista aprobó en el chat ESTE párrafo con datos que no estaban en su Word. De dónde sale cada uno.',
+  items: {
+    type: 'object',
+    properties: {
+      tipo: { type: 'string', enum: ['caso', 'fuente'], description: '"caso": lo contó él. "fuente": una publicación.' },
+      origen: {
+        type: 'string',
+        minLength: 3,
+        maxLength: 400,
+        description: 'En "fuente", autores, año y su clave [AR…], DOI o enlace. En "caso", qué es y quién lo contó.',
+      },
+      datos: { type: 'string', minLength: 3, maxLength: 1500, description: 'Los datos usados, con sus cifras iguales que en el párrafo.' },
+    },
+    required: ['tipo', 'origen', 'datos'],
+    additionalProperties: false,
+  },
+};
+
 const REGLAS_DE_SIMILITUD = [
   'CÓMO BAJAR LA SIMILITUD CON EL REPORTE. Ya pidió bajarla: trabaja tanda a tanda sin enseñarle cada ' +
     'párrafo, salvo lo que haya que consultarle.',
@@ -4470,7 +4493,8 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
       'si no, se prepara otra prueba con ese reporte, sin pedir reportes indefinidamente.';
     if (prueba.fase === 'material') return excepcion +
       `solo ${prueba.limpios} de ${prueba.total} párrafos de la prueba salieron limpios, menos de la mitad. ` +
-      'No propongas otra pasada. Pide material propio del tesista (un caso, ejemplo o fuente real), sin inventar. ' +
+      'No propongas otra pasada. Pide material propio del tesista (un caso, ejemplo o fuente real), sin inventar; con él, propón los párrafos y ' +
+      CON_MATERIAL + ' ' +
       'Si tras saberlo insiste en seguir sin ese material, llama a "ver_lo_marcado" con "reporte": "ia", "insistir": true. ' +
       'Los nunca humanizados se trabajan como siempre.';
     if (prueba.fase === 'liberada') return prueba.pocos
@@ -4479,17 +4503,21 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
     return 'El tesista insistió en continuar tras conocer la advertencia; trabaja lo marcado sin inventar material ni prometer porcentajes.';
   }
 
+  const CON_MATERIAL =
+    'guarda con "humanizar_mi_documento" SOLO los párrafos que él apruebe en el chat, cada uno con su "material" (de dónde ' +
+    'sale cada dato). Lo de una fuente se cita después con "citar_mi_documento".';
+
   function respuestaLoMarcado(leido) {
     if (leido.avisoGenerico) return 'AVISO DE TEXTO GENÉRICO: el documento casi no trae citas, cifras ni casos; ' +
       'reescribirlo así casi nunca baja la IA. NO reescribas nada todavía. Pregunta solo una cosa, con opciones para tocar: ' +
       '«¿Cómo quieres aportar material al documento?». ' +
       'a) «Tengo casos o datos míos»: pídele que te los cuente; con eso propón en el chat los párrafos con su material, ' +
-      'marcando cuáles van. Él los pone en su Word y lo vuelve a subir con el enlace de "subir_mi_documento". ' +
+      'marcando cuáles van. ' +
       'b) «Búscame fuentes reales»: busca con "buscar_en_la_literatura", enséñale las fuentes y, tras su visto bueno, ' +
-      'propón los párrafos en el chat; él los pone en su Word y lo vuelve a subir por ese enlace. ' +
+      'propón los párrafos en el chat. ' +
       'c) «Seguir sin material»: vuelve a llamar a "ver_lo_marcado" con el mismo reporte y "sinMaterial": true. ' +
-      'No inventes datos ni fuentes ni prometas porcentajes. El material nuevo NO se manda con "humanizar_mi_documento": ' +
-      'rechaza cifras y años que no estén en el original.';
+      'Para a) y b), lee sus párrafos con "ver_mi_documento" y ' + CON_MATERIAL +
+      ' No inventes datos ni fuentes ni prometas porcentajes.';
     const similitud = leido.tipo === 'similitud';
     const rojo = leido.tipo === 'rojo';
     const todo = leido.tipo === 'todo';
@@ -5040,6 +5068,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         'citados; que añade corchetes o avisos; que pierde o añade marcas de cita [AR…] o [FALTA FUENTE], ' +
         'o citas de Zotero y Mendeley («[1]», «(Tinto, 1975)»), que se copian tal cual junto a su ' +
         'afirmación; y títulos, tablas, rótulos, referencias o párrafos marcados [no se reescribe]. ' +
+        'Un dato nuevo solo entra si el tesista aprobó ese párrafo y va en "material" con su origen. ' +
         'Un párrafo se parte en dos con [APARTE] donde va el corte. ' +
         'Qué devuelve: los guardados, los rechazados con su motivo, avisos sobre el estilo y las ' +
         'muletillas de todo lo humanizado. ' +
@@ -5067,6 +5096,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
                   description: 'El texto nuevo del párrafo entero, con sus marcas de cita si las tenía.',
                 },
                 intocables: CAMPO_INTOCABLES,
+                material: CAMPO_MATERIAL,
               },
               required: ['p', 'texto'],
               additionalProperties: false,
@@ -5131,6 +5161,12 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
               `en lo ya guardado):${N}` +
               r.muletillas.map((m) => `«${m.frase}» ${m.veces} veces`).join(' · ')
             : '';
+        const porCitar =
+          r.porCitar?.length > 0
+            ? `${N}${N}FALTA CITAR ${r.porCitar.map((p) => `¶${p}`).join(', ')}: llevan datos de una fuente y todavía no su ` +
+              'cita. Ponla ahora con "citar_mi_documento" y la clave [AR…] que te dio la búsqueda; sin ella la fuente no ' +
+              'sale en la lista de referencias.'
+            : '';
         const siguiente =
           r.pruebaIa?.fase && ['prueba', 'medir', 'material', 'sinMedida'].includes(r.pruebaIa.fase)
             ? avisoDePruebaIa(r.pruebaIa)
@@ -5156,7 +5192,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
             `.${rechazos}${avisos}${porHuella}${muletillas}${N}${N}` +
             `El documento lleva ahora ${r.humanizados} párrafos humanizados` +
             (r.partidos > 0 ? `, ${r.partidos} de ellos partidos en dos` : '') +
-            `.${N}${N}${siguiente}`,
+            `.${porCitar}${N}${N}${siguiente}`,
         );
       } catch (error) {
         logger.error({ err: error, licenseId: licencia.id }, 'No se pudieron guardar los párrafos humanizados');

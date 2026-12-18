@@ -159,8 +159,9 @@ test('sinMaterial e insistir llegan por separado y la pausa no entrega párrafos
   assert.ok(registradas.has('buscar_en_la_literatura'));
   assert.match(t, /visto bueno/);
   assert.match(t, /marcando cuáles van/);
-  assert.match(t, /"subir_mi_documento"/);
-  assert.match(t, /NO.*"humanizar_mi_documento".*rechaza cifras y años/);
+  assert.match(t, /"ver_mi_documento"/);
+  assert.match(t, /"humanizar_mi_documento" SOLO los párrafos que él apruebe.*"material"/);
+  assert.match(t, /"citar_mi_documento"/);
   assert.match(t, /No inventes datos ni fuentes ni prometas porcentajes/);
   assert.doesNotMatch(t, /¶1|Prosa sin apoyos|Voz privada|VOZ DEL AUTOR|NUNCA partas|NO QUEDA|PÁRRAFOS \(/);
 });

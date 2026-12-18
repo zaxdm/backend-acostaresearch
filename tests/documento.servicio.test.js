@@ -1085,3 +1085,32 @@ test('un PDF de observaciones sin texto (escaneado) se rechaza, y sin licencia n
   assert.equal(r, null);
   assert.equal(await servicio.verObservaciones('u1', 'METODO'), null);
 });
+
+test('un párrafo con material se guarda con su origen, pide la cita y no levanta la pausa del resto', async () => {
+  const originales = await prepararGenerico();
+  comprobarPausa(await verIa());
+  const texto = `${originales[0]} En una encuesta respondieron 148 hogares.`;
+  const material = [{ tipo: 'fuente', origen: 'Tinto, V. [AR11111111]', datos: 'encuesta a 148 hogares' }];
+  const sin = await servicio.humanizar('u1', 'METODO', [{ p: 1, texto }]);
+  assert.match(sin.rechazados[0].motivo, /148.*no se añaden datos/);
+  const con = await servicio.humanizar('u1', 'METODO', [{ p: 1, texto, material }]);
+  assert.deepEqual(con.rechazados, []);
+  assert.deepEqual(con.porCitar, [1]);
+  assert.deepEqual(disco.get('p1:reescritos')[1].material, material);
+  comprobarPausa(await verIa());
+  // Retocarlo después no obliga a declarar otra vez lo mismo.
+  const retoque = await servicio.humanizar('u1', 'METODO', [{ p: 1, texto: texto.replace('respondieron', 'contestaron') }]);
+  assert.deepEqual(retoque.rechazados, []);
+  assert.deepEqual(disco.get('p1:reescritos')[1].material, material);
+  const falsa = await servicio.humanizar('u1', 'METODO', [{ p: 2, texto: `${originales[1]} Son 30 hogares.`,
+    material: [{ tipo: 'fuente', origen: 'un estudio conocido', datos: '30 hogares' }] }]);
+  assert.match(falsa.rechazados[0].motivo, /DOI/);
+});
+
+test('un caso propio se guarda sin pedir cita', async () => {
+  const originales = await prepararGenerico();
+  const r = await servicio.humanizar('u1', 'METODO', [{ p: 1, texto: `${originales[0]} Así pasó con 12 vecinos.`,
+    material: [{ tipo: 'caso', origen: 'Lo contó el tesista', datos: 'pasó con 12 vecinos' }] }]);
+  assert.equal(r.guardados, 1);
+  assert.deepEqual(r.porCitar, []);
+});

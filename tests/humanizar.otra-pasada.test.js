@@ -142,13 +142,59 @@ test('prueba guardada y prueba fallida no dicen que se dé otra pasada ni que ya
   }
 });
 
-test('el parámetro de insistencia llega al servicio y el aviso genérico ofrece seguir sin inventar', async () => {
-  enWord = { ...TODO_HUMANIZADO, pendientes: 1, avisoGenerico: true, lineas: ['¶1 Prosa sin apoyos.'] };
-  const t = salida(await herramienta('ver_lo_marcado', { reporte: 'todo', insistir: true }));
+test('sinMaterial e insistir llegan por separado y la pausa no entrega párrafos, reglas ni voz', async () => {
+  enWord = { ...TODO_HUMANIZADO, pendientes: 1, avisoGenerico: true, lineas: ['¶1 Prosa sin apoyos.'], voz: ['Voz privada del autor.'] };
+  const t = salida(await herramienta('ver_lo_marcado', { reporte: 'todo', insistir: true, sinMaterial: true }));
   assert.equal(ultimaLectura.insistir, true);
+  assert.equal(ultimaLectura.sinMaterial, true);
   assert.match(t, /AVISO DE TEXTO GENÉRICO/);
-  assert.match(t, /Antes de empezar, pide una vez material propio/);
-  assert.match(t, /seguir sin él.*No bloquea.*no inventes/);
+  assert.match(t, /casi no trae citas, cifras ni casos/);
+  assert.match(t, /casi nunca baja la IA/);
+  assert.match(t, /NO reescribas nada todavía/);
+  assert.match(t, /solo una cosa.*opciones para tocar/);
+  assert.match(t, /Tengo casos o datos míos/);
+  assert.match(t, /Búscame fuentes reales/);
+  assert.match(t, /Seguir sin material.*"sinMaterial": true/);
+  assert.match(t, /"buscar_en_la_literatura"/);
+  assert.ok(registradas.has('buscar_en_la_literatura'));
+  assert.match(t, /visto bueno/);
+  assert.match(t, /marcando cuáles van/);
+  assert.match(t, /"subir_mi_documento"/);
+  assert.match(t, /NO.*"humanizar_mi_documento".*rechaza cifras y años/);
+  assert.match(t, /No inventes datos ni fuentes ni prometas porcentajes/);
+  assert.doesNotMatch(t, /¶1|Prosa sin apoyos|Voz privada|VOZ DEL AUTOR|NUNCA partas|NO QUEDA|PÁRRAFOS \(/);
+});
+
+test('la pausa tiene prioridad con cero marcados, sin líneas o sin los campos de una tanda', async () => {
+  for (const tipoReporte of ['ia', 'todo']) {
+    for (const tanda of [{}, { marcados: 0, lineas: [] }, { marcados: 20, lineas: [] },
+      { marcados: 20, lineas: [], pruebaIa: { fase: 'medir' } }]) {
+      enWord = { nombre: 'generico.docx', tipoReporte, avisoGenerico: true, ...tanda };
+      const t = salida(await herramienta('ver_lo_marcado', { reporte: tipoReporte }));
+      assert.match(t, /AVISO DE TEXTO GENÉRICO/);
+      assert.doesNotMatch(t, /NO QUEDA|No hay ningún Word|EXCEPCIÓN|NUNCA partas/);
+    }
+  }
+});
+
+test('la lectura de ver_mi_documento desactiva la pausa incluso con solo_marcados', async () => {
+  enWord = { ...TODO_HUMANIZADO, pendientes: 1, lineas: ['¶4 Un párrafo sin humanizar.'] };
+  const t = salida(await herramienta('ver_mi_documento', { solo_marcados: true }));
+  assert.equal(ultimaLectura.pausarGenerico, false);
+  assert.match(t, /¶4 Un párrafo sin humanizar/);
+});
+
+test('un capítulo guardado no consulta ni activa la pausa del Word subido', async () => {
+  enWord = { nombre: 'generico.docx', tipoReporte: 'todo', avisoGenerico: true };
+  const lecturaAnterior = ultimaLectura;
+  const anterior = redaccion.loMarcadoEnCapitulos;
+  redaccion.loMarcadoEnCapitulos = async () => ({ marcados: 1, pendientes: 1, lineas: ['[marco-teorico ¶1] Prosa del capítulo.'] });
+  try {
+    const t = salida(await herramienta('ver_lo_marcado', { reporte: 'todo', capitulo: 'marco-teorico', sinMaterial: true }));
+    assert.equal(ultimaLectura, lecturaAnterior);
+    assert.match(t, /Prosa del capítulo/);
+    assert.doesNotMatch(t, /AVISO DE TEXTO GENÉRICO/);
+  } finally { redaccion.loMarcadoEnCapitulos = anterior; }
 });
 
 test('corrección 2: los saltados del Word llegan al servicio antes de evaluar la prueba', async () => {

@@ -39,6 +39,7 @@ const { construirServidor } = require('../src/modules/mcp/mcp.tools');
 
 let otroTema = false;
 let enWord = null;
+let lecturas = 0;
 
 licenseService.recordUsage = async () => {};
 temaAtado.aplica = () => true;
@@ -46,7 +47,8 @@ temaAtado.avisoDeDocumentoAparte = () => (otroTema ? '«derecho.docx» NO es de 
 projectRepository.buscar = async () => ({ id: 'p-1', tema: 'Fatiga ocupacional en enfermería' });
 documentoService.textoParaElTema = async () => ({ texto: 'Reforma judicial', nombre: 'derecho.docx' });
 documentoService.lecturaDelReporte = async () => null;
-documentoService.ver = async () => enWord;
+documentoService.fichaDe = async () => enWord;
+documentoService.ver = async () => { lecturas += 1; return enWord; };
 redaccion.loMarcadoEnCapitulos = async () => ({ sinTexto: true, sinReporte: false });
 redaccion.voz = async () => null;
 
@@ -93,6 +95,20 @@ test('cuando ya dijo que sí, da los párrafos', async () => {
   const t = salida(await verLoMarcado({ reporte: 'similitud', otroDocumento: true }));
   assert.match(t, /¶5 \(40 % coincide\)/);
   assert.doesNotMatch(t, /¿Trabajo con ese Word\?/);
+});
+
+test('la pregunta de otro tema precede al servicio: no da por mostrada la pausa genérica', async () => {
+  otroTema = true;
+  enWord = { nombre: 'generico-otro-tema.docx', tipoReporte: 'todo', avisoGenerico: true };
+  const antes = lecturas;
+  const primera = salida(await verLoMarcado({ reporte: 'todo', sinMaterial: true }));
+  assert.match(primera, /¿Trabajo con ese Word\?/);
+  assert.doesNotMatch(primera, /AVISO DE TEXTO GENÉRICO/);
+  assert.equal(lecturas, antes);
+  const segunda = salida(await verLoMarcado({ reporte: 'todo', otroDocumento: true, sinMaterial: true }));
+  assert.match(segunda, /AVISO DE TEXTO GENÉRICO/);
+  assert.doesNotMatch(segunda, /¿Trabajo con ese Word\?/);
+  assert.equal(lecturas, antes + 1);
 });
 
 test('con un Word de su tema no pregunta nada', async () => {

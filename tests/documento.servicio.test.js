@@ -148,8 +148,8 @@ test('corrección 1: otro Word reinicia la prueba, resultado e indicación de te
   await subirIaFalso();
   const r = await verIa();
   assert.equal(r.avisoGenerico, true);
-  assert.equal(r.lineas.length, 15);
-  assert.equal(r.pruebaIa.fase, undefined);
+  assert.equal(r.lineas, undefined);
+  assert.equal(r.pruebaIa, undefined);
 });
 
 test('corrección 1: el mismo trabajo conserva la prueba al heredar entradas con ids distintos', async () => {
@@ -255,16 +255,130 @@ test('con menos de la mitad limpia pide material, permite insistir y recuerda la
   assert.equal((await verIa()).lineas.length, 21);
 });
 
-test('el aviso genérico se da una vez por documento en ia y todo, y no aparece en rojo ni similitud', async () => {
-  await prepararRonda(20);
-  const todo = await servicio.ver('u1', 'METODO', { soloMarcados: true, reporte: 'todo' });
-  assert.equal(todo.avisoGenerico, true);
-  await subirIaFalso();
+async function prepararGenerico() {
+  const originales = await prepararRonda(20);
+  disco.set('p1:reescritos', {});
+  return originales;
+}
+
+function comprobarPausa(r) {
+  assert.equal(r.avisoGenerico, true);
+  for (const campo of ['lineas', 'voz', 'pruebaIa', 'rondasIa']) assert.equal(r[campo], undefined, campo);
+}
+
+for (const reporte of ['ia', 'todo']) {
+  const ver = (extra = {}) => servicio.ver('u1', 'METODO', { soloMarcados: true, reporte, ...extra });
+  test(`texto genérico en ${reporte}: pausa sola, se repite e ignora sinMaterial en la primera llamada`, async () => {
+    await prepararGenerico();
+    await subirIaFalso();
+    disco.set('p1:voz', { parrafos: ['Esta voz no debe salir durante la pausa.'] });
+    const estado = structuredClone(disco.get('p1:controlIa'));
+    comprobarPausa(await ver({ sinMaterial: true, insistir: true, saltar: [1] }));
+    comprobarPausa(await ver());
+    comprobarPausa(await ver());
+    assert.deepEqual(disco.get('p1:controlIa'), { ...estado, genericoPausaMostrada: true });
+  });
+
+  test(`texto genérico en ${reporte}: sinMaterial en la segunda libera y persiste entre ia y todo`, async () => {
+    await prepararGenerico(); await subirIaFalso();
+    comprobarPausa(await ver());
+    const r = await ver({ sinMaterial: true });
+    assert.equal(r.avisoGenerico, false);
+    assert.equal(r.lineas.length, 20);
+    assert.equal(disco.get('p1:controlIa').sinMaterial, true);
+    assert.equal((await ver()).lineas.length, 20);
+    assert.equal((await servicio.ver('u1', 'METODO', { soloMarcados: true, reporte: reporte === 'ia' ? 'todo' : 'ia' })).lineas.length, 20);
+  });
+
+  test(`texto genérico en ${reporte}: estado antiguo avisado y documento ya humanizado no pausan`, async () => {
+    await prepararGenerico(); await subirIaFalso();
+    disco.get('p1:controlIa').genericoAvisado = true;
+    assert.equal((await ver()).lineas.length, 20);
+    delete disco.get('p1:controlIa').genericoAvisado;
+    disco.set('p1:reescritos', { 1: { original: 'Anterior', texto: 'Ya humanizado' } });
+    assert.equal((await ver()).avisoGenerico, false);
+    assert.equal(disco.get('p1:controlIa').genericoPausaMostrada, undefined);
+  });
+
+  test(`texto con datos en ${reporte} no pausa`, async () => {
+    const originales = await prepararGenerico();
+    await servicio.subir({ userId: 'u1', productCode: 'METODO', buffer: docx(originales.map((t) => `${t} En 2024.`)), nombre: 'datos.docx' });
+    await subirIaFalso();
+    assert.equal((await ver()).lineas.length, 20);
+    assert.equal(disco.get('p1:controlIa').genericoPausaMostrada, undefined);
+  });
+}
+
+test('la pausa de ia no reserva prueba ni modifica modo, resultado, insistencia o reporte antiguo', async () => {
+  await prepararGenerico(); await subirIaFalso();
+  const reporte = disco.get('p1:reporteIa');
+  delete reporte.marcasDocumento; delete reporte.huellaDocumento;
+  reporte.humanizadosAntes = Array.from({ length: 20 }, (_, i) => i + 1);
+  const previo = structuredClone(reporte);
+  const estado = { ...disco.get('p1:controlIa'), modo: 'todo', insistido: 'anterior', resultado: { reporte: 'anterior' } };
+  disco.set('p1:controlIa', estado);
+  comprobarPausa(await verIa({ insistir: true, saltar: [1] }));
+  assert.deepEqual(disco.get('p1:controlIa'), { ...estado, genericoPausaMostrada: true });
+  assert.deepEqual(disco.get('p1:reporteIa'), previo);
+});
+
+test('rojo, similitud y lectura del documento genérico no muestran ni registran la pausa', async () => {
+  const originales = await prepararGenerico();
+  const conRojo = new AdmZip(docx(originales));
+  conRojo.updateFile('word/document.xml', Buffer.from(conRojo.readAsText('word/document.xml').replaceAll('<w:r>', '<w:r><w:rPr><w:color w:val="FF0000"/></w:rPr>')));
+  await servicio.subir({ userId: 'u1', productCode: 'METODO', buffer: conRojo.toBuffer(), nombre: 'rojo.docx' });
+  const previo = structuredClone(disco.get('p1:controlIa'));
+  for (const reporte of ['rojo', 'similitud', 'ia']) {
+    const r = await servicio.ver('u1', 'METODO', { soloMarcados: true, reporte, sinMaterial: true });
+    assert.equal(r.avisoGenerico, undefined);
+    assert.equal(r.lineas.length, 20);
+    if (reporte === 'ia') assert.equal(r.tipoReporte, 'rojo');
+  }
+  assert.equal((await servicio.ver('u1', 'METODO')).lineas.length, 20);
+  assert.deepEqual(disco.get('p1:controlIa'), previo);
+});
+
+test('otra versión con datos resuelve la pausa; otro Word genérico vuelve a preguntar por prudencia', async () => {
+  const originales = await prepararGenerico();
+  comprobarPausa(await verIa()); // Sin reporte ni rojo, ia trabaja todo.
+  await verIa({ sinMaterial: true });
+  await servicio.subir({ userId: 'u1', productCode: 'METODO', buffer: disco.get('p1:original'), nombre: 'mismo.docx' });
+  assert.equal(disco.get('p1:controlIa').sinMaterial, true);
+  assert.equal((await verIa()).lineas.length, 20);
+  await servicio.subir({ userId: 'u1', productCode: 'METODO', buffer: docx(originales.map((t) => `${t} En 2024.`)), nombre: 'datos.docx' });
+  assert.equal((await verIa()).lineas.length, 20);
+  await servicio.subir({ userId: 'u1', productCode: 'METODO', buffer: docx(originales.map((t) => t.replace('familias', 'personas'))), nombre: 'otro.docx' });
+  comprobarPausa(await verIa({ sinMaterial: true }));
+  assert.equal(disco.get('p1:controlIa').sinMaterial, undefined);
+});
+
+test('sinMaterial se conserva en la versión que hereda reescrituras del mismo trabajo', async () => {
+  const originales = await prepararGenerico();
+  comprobarPausa(await verIa());
+  await verIa({ sinMaterial: true });
+  disco.set('p1:reescritos', { 1: { original: originales[0], texto: originales[0].replace('recoge', 'reúne') } });
+  await servicio.subir({ userId: 'u1', productCode: 'METODO', buffer: docx(['Apartado nuevo.', ...originales]), nombre: 'revision.docx' });
+  assert.equal(disco.get('p1:controlIa').sinMaterial, true);
   assert.equal((await verIa()).avisoGenerico, false);
-  assert.equal((await servicio.ver('u1', 'METODO', { soloMarcados: true, reporte: 'rojo' })).avisoGenerico, undefined);
-  disco.delete('p1:controlIa');
-  assert.equal((await verIa()).avisoGenerico, true);
-  assert.equal((await verIa()).avisoGenerico, false);
+});
+
+test('la decisión sin material de un proyecto no se hereda en otro proyecto', async () => {
+  const originales = await prepararGenerico();
+  comprobarPausa(await verIa()); await verIa({ sinMaterial: true });
+  proyecto = { ...PROYECTO, id: 'p2' };
+  await servicio.subir({ userId: 'u2', productCode: 'METODO', buffer: docx(originales), nombre: 'otro-proyecto.docx' });
+  comprobarPausa(await servicio.ver('u2', 'METODO', { soloMarcados: true, reporte: 'todo', sinMaterial: true }));
+  assert.equal(disco.get('p2:controlIa').sinMaterial, undefined);
+  assert.equal(disco.get('p1:controlIa').sinMaterial, true);
+});
+
+test('ver_mi_documento puede leer lo marcado de un Word genérico sin activar la pausa', async () => {
+  await prepararGenerico();
+  const previo = structuredClone(disco.get('p1:controlIa'));
+  const r = await servicio.ver('u1', 'METODO', { soloMarcados: true, pausarGenerico: false });
+  assert.equal(r.lineas.length, 20);
+  assert.equal(r.avisoGenerico, false);
+  assert.deepEqual(disco.get('p1:controlIa'), previo);
 });
 
 test('si falla el historial la subida de IA sigue y conserva su reporte vigente', async () => {
@@ -318,7 +432,7 @@ test('un reporte antiguo con fuente y sin campos nuevos entra en la prueba; salt
 });
 
 test('el aviso genérico cuenta las citas AR guardadas sobre el Word', async () => {
-  await prepararRonda(20);
+  await prepararGenerico();
   disco.set('p1:citas', { 1: 'Texto con fuente [AR11111111].', 2: 'Texto con fuente [AR11111111].' });
   assert.equal((await servicio.ver('u1', 'METODO', { soloMarcados: true, reporte: 'todo' })).avisoGenerico, false);
 });

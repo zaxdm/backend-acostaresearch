@@ -537,7 +537,7 @@ function ver(userId, productCode, opciones = {}) {
   return enSerie(claveDelDocumento(userId, productCode), () => verEnSuTurno(userId, productCode, opciones));
 }
 
-async function verEnSuTurno(userId, productCode, { desde = 1, soloMarcados = false, reporte: tipoReporte = 'ia', insistir = false, saltar = [] } = {}) {
+async function verEnSuTurno(userId, productCode, { desde = 1, soloMarcados = false, reporte: tipoReporte = 'ia', insistir = false, saltar = [], sinMaterial = false, pausarGenerico = true } = {}) {
   const cargado = await cargar(userId, productCode);
   if (!cargado) return null;
 
@@ -572,6 +572,19 @@ async function verEnSuTurno(userId, productCode, { desde = 1, soloMarcados = fal
   // Con un reporte de IA subido (Turnitin o Huella, 11-dic-2026), lo marcado es lo que marcó,
   // cruzado con el texto vigente. Si no hay reporte o no cuadra con este Word, como antes.
   const conReporteIa = soloMarcados && tipoReporte === 'ia' ? await reporteIaVigente(proyecto.id) : null;
+  if (soloMarcados && pausarGenerico && (tipoReporte === 'todo' || (tipoReporte === 'ia' && (conReporteIa || enRojo === 0)))) {
+    const estado = await controlDelDocumento(proyecto.id, buffer);
+    if (!comun.humanizados && !estado.genericoAvisado && !estado.sinMaterial && controlIa.textoGenerico(prosaParaAviso())) {
+      if (sinMaterial && estado.genericoPausaMostrada) {
+        estado.sinMaterial = true;
+      } else {
+        estado.genericoPausaMostrada = true;
+        await almacen.guardarControlIa(proyecto.id, estado);
+        return { nombre: comun.nombre, tipoReporte: conReporteIa ? 'ia' : 'todo', avisoGenerico: true };
+      }
+      await almacen.guardarControlIa(proyecto.id, estado);
+    }
+  }
   if (conReporteIa) {
     if (!conReporteIa.marcasDocumento || conReporteIa.huellaDocumento !== createHash('sha256').update(buffer).digest('hex')) {
       fijarMarcasIa(conReporteIa, buffer, reescritos);
@@ -583,8 +596,6 @@ async function verEnSuTurno(userId, productCode, { desde = 1, soloMarcados = fal
     estado.modo = 'ia';
     const marcados = parrafos.filter((p) => conReporteIa.marcasDocumento[p.id] != null && conReporteIa.marcasDocumento[p.id] >= reporteIa.UMBRAL_MARCADO && humanizable(p, bloqueados));
     const seleccion = controlIa.seleccionar(parrafos, marcados, reescritos, conReporteIa, estado, insistir, saltar);
-    const avisoGenerico = !estado.genericoAvisado && controlIa.textoGenerico(prosaParaAviso());
-    if (avisoGenerico) estado.genericoAvisado = true;
     await almacen.guardarControlIa(proyecto.id, estado);
     const leido = verMarcados(conTextoVigente(parrafos, reescritos), conReporteIa, {
       citados,
@@ -596,7 +607,7 @@ async function verEnSuTurno(userId, productCode, { desde = 1, soloMarcados = fal
     if (leido.marcados > 0 || seleccion.fase) {
       const historial = await almacen.leerHistorialIa(proyecto.id).catch(() => []);
       return { ...comun, tipoReporte: 'ia', reporteIa: fichaDelReporte(conReporteIa), ...leido, pruebaIa: seleccion,
-        avisoGenerico, rondasIa: historial.filter((r) => !r.leyendo && !r.fallo).map((r) => r.porcentaje) };
+        avisoGenerico: false, rondasIa: historial.filter((r) => !r.leyendo && !r.fallo).map((r) => r.porcentaje) };
     }
   }
   if (tipoReporte === 'ia') tipoReporte = enRojo > 0 ? 'rojo' : 'todo';
@@ -616,18 +627,12 @@ async function verEnSuTurno(userId, productCode, { desde = 1, soloMarcados = fal
   // camino rápido. La voz es la que ya se guardó (del avance o de un reporte).
   if (soloMarcados && tipoReporte === 'todo') {
     const voz = await almacen.leerVoz(proyecto.id).catch(() => null);
-    const estado = await controlDelDocumento(proyecto.id, buffer);
-    const avisoGenerico = !estado.genericoAvisado && controlIa.textoGenerico(prosaParaAviso());
-    if (avisoGenerico) {
-      estado.genericoAvisado = true;
-      await almacen.guardarControlIa(proyecto.id, estado);
-    }
     return {
       ...comun,
       tipoReporte,
       ...verTodo(parrafos, { citados, reescritos, bloqueados, desde }),
       voz: voz?.parrafos ?? [],
-      avisoGenerico,
+      avisoGenerico: false,
     };
   }
 

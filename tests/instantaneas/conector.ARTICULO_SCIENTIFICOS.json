@@ -290,6 +290,10 @@
         "insistir": {
           "type": "boolean",
           "description": "Solo con Word y reporte de IA: true si el tesista, informado del resultado de la prueba y de que se necesita material propio, insiste en seguir sin él."
+        },
+        "sinMaterial": {
+          "type": "boolean",
+          "description": "true si el tesista, ya informado en la pausa de texto genérico, eligió seguir sin material."
         }
       },
       "required": [

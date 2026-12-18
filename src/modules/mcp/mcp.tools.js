@@ -1696,12 +1696,16 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
             type: 'boolean',
             description: 'Solo con Word y reporte de IA: true si el tesista, informado del resultado de la prueba y de que se necesita material propio, insiste en seguir sin él.',
           },
+          sinMaterial: {
+            type: 'boolean',
+            description: 'true si el tesista, ya informado en la pausa de texto genérico, eligió seguir sin material.',
+          },
         },
         required: ['reporte'],
         additionalProperties: false,
       }),
     },
-    async ({ reporte: pedido, saltar, capitulo, otroDocumento = false, insistir = false }) => {
+    async ({ reporte: pedido, saltar, capitulo, otroDocumento = false, insistir = false, sinMaterial = false }) => {
       await licenseService.recordUsage({ licenseId: licencia.id, tool: 'ver_lo_marcado' });
       // "ia" es el reporte de IA de Turnitin o de Huella (11-dic-2026). Sin él subido, el documento
       // y los capítulos responden con lo rojo o con toda la prosa, y se sigue con ese tipo.
@@ -1727,27 +1731,32 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
             );
           }
         }
+        // Un Word de otro tema SÍ se humaniza (6-dic-2026); solo se avisa de que no va a las fases.
+        const avisoOtroTema = reporte === 'todo' && capitulo ? '' : await avisoDeDocumentoDeOtroTema();
+        // Primero la pregunta, sola: pegada a los párrafos llegaba tarde y junto a otra (7-dic-2026).
+        // Y UNA sola vez por Word: ChatGPT volvía a llamar sin "otroDocumento", recibía la misma
+        // pregunta y le decía a la tesista que el servidor lo tenía bloqueado (9-dic-2026).
+        // Se pregunta antes de leer lo marcado para no dar por mostrada la pausa genérica.
+        const fichaWord = avisoOtroTema && !otroDocumento ? await documentoService.fichaDe(userId, productCode) : null;
+        if (fichaWord && !yaSePregunto(userId, productCode, fichaWord.nombre)) {
+          return texto(
+            avisoOtroTema +
+              'ANTES DE TRABAJAR, pregúntale solo esto, con opciones para tocar: «El Word que subiste ' +
+              `(«${fichaWord.nombre}») no es de ${perfil.tuObra}. ¿Trabajo con ese Word?». Opciones: ` +
+              '«Sí, trabaja con ese Word» · «No, voy a subir otro». Si dice que sí, vuelve a llamar aquí con lo ' +
+              'mismo y "otroDocumento": true; si dice que no, llama a "subir_mi_documento".',
+          );
+        }
         // Con "capitulo" se trabaja el capítulo guardado aunque haya un Word subido.
         const enWord =
           reporte === 'todo' && capitulo
             ? null
-            : await documentoService.ver(userId, productCode, { soloMarcados: true, reporte, insistir,
+            : await documentoService.ver(userId, productCode, { soloMarcados: true, reporte, insistir, sinMaterial,
                 saltar: fuera.map((x) => /^¶(\d+)$/.exec(x)?.[1]).filter(Boolean).map(Number) });
         // Sin reporte de IA que cuadre con su Word, "ia" sigue con lo rojo o con toda la prosa.
         if (reporte === 'ia' && enWord?.tipoReporte) reporte = enWord.tipoReporte;
-        // Un Word de otro tema SÍ se humaniza (6-dic-2026); solo se avisa de que no va a las fases.
-        const avisoOtroTema = enWord ? await avisoDeDocumentoDeOtroTema() : '';
-        // Primero la pregunta, sola: pegada a los párrafos llegaba tarde y junto a otra (7-dic-2026).
-        // Y UNA sola vez por Word: ChatGPT volvía a llamar sin "otroDocumento", recibía la misma
-        // pregunta y le decía a la tesista que el servidor lo tenía bloqueado (9-dic-2026).
-        if (avisoOtroTema && !otroDocumento && !yaSePregunto(userId, productCode, enWord.nombre)) {
-          return texto(
-            avisoOtroTema +
-              'ANTES DE TRABAJAR, pregúntale solo esto, con opciones para tocar: «El Word que subiste ' +
-              `(«${enWord.nombre}») no es de ${perfil.tuObra}. ¿Trabajo con ese Word?». Opciones: ` +
-              '«Sí, trabaja con ese Word» · «No, voy a subir otro». Si dice que sí, vuelve a llamar aquí con lo ' +
-              'mismo y "otroDocumento": true; si dice que no, llama a "subir_mi_documento".',
-          );
+        if (enWord?.avisoGenerico) {
+          return texto(respuestaLoMarcado({ ...enWord, modo: 'documento', tipo: reporte }));
         }
         if (reporte === 'rojo') {
           if (!enWord) {
@@ -4471,6 +4480,16 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
   }
 
   function respuestaLoMarcado(leido) {
+    if (leido.avisoGenerico) return 'AVISO DE TEXTO GENÉRICO: el documento casi no trae citas, cifras ni casos; ' +
+      'reescribirlo así casi nunca baja la IA. NO reescribas nada todavía. Pregunta solo una cosa, con opciones para tocar: ' +
+      '«¿Cómo quieres aportar material al documento?». ' +
+      'a) «Tengo casos o datos míos»: pídele que te los cuente; con eso propón en el chat los párrafos con su material, ' +
+      'marcando cuáles van. Él los pone en su Word y lo vuelve a subir con el enlace de "subir_mi_documento". ' +
+      'b) «Búscame fuentes reales»: busca con "buscar_en_la_literatura", enséñale las fuentes y, tras su visto bueno, ' +
+      'propón los párrafos en el chat; él los pone en su Word y lo vuelve a subir por ese enlace. ' +
+      'c) «Seguir sin material»: vuelve a llamar a "ver_lo_marcado" con el mismo reporte y "sinMaterial": true. ' +
+      'No inventes datos ni fuentes ni prometas porcentajes. El material nuevo NO se manda con "humanizar_mi_documento": ' +
+      'rechaza cifras y años que no estén en el original.';
     const similitud = leido.tipo === 'similitud';
     const rojo = leido.tipo === 'rojo';
     const todo = leido.tipo === 'todo';
@@ -4512,10 +4531,6 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
     const avisoPrueba = ia ? avisoDePruebaIa(leido.pruebaIa) : '';
     const limitada = ['prueba', 'medir', 'material', 'sinMedida'].includes(leido.pruebaIa?.fase);
     if (ia && limitada && leido.lineas.length === 0) return `${cabecera}${N}${N}${avisoPrueba}`;
-    const generico = leido.avisoGenerico
-      ? 'AVISO DE TEXTO GENÉRICO: menos del 10 % de la prosa trae citas, años, cifras, comillas o [AR]. Antes de empezar, ' +
-        'pide una vez material propio del tesista (caso, ejemplo o fuente real), ofreciéndole seguir sin él. No bloquea el trabajo; no inventes datos ni fuentes.' + N + N
-      : '';
     if (leido.lineas.length === 0 && todo) {
       return (
         `${cabecera} · ${leido.marcados} párrafos · NO QUEDA NINGUNO POR HUMANIZAR.${N}${N}` +
@@ -4568,7 +4583,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
     return (
       `${cabecera} · ${leido.marcados} párrafos${todo ? '' : ' marcados'} · faltan ${leido.pendientes} · en esta tanda ` +
       `${leido.lineas.length}${porCapitulo}.${N}${N}` +
-      generico + reglas + (avisoPrueba ? `${avisoPrueba}${N}${N}` : '') +
+      reglas + (avisoPrueba ? `${avisoPrueba}${N}${N}` : '') +
       `PÁRRAFOS (lo que va entre paréntesis y corchetes al principio NO es del texto):${N}` +
       `${leido.lineas.join(N)}${N}${N}` +
       (similitud
@@ -4749,7 +4764,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
     async ({ desde, solo_marcados: soloMarcados }) => {
       await licenseService.recordUsage({ licenseId: licencia.id, tool: 'ver_mi_documento' });
 
-      const leido = await documentoService.ver(licencia.user.id, licencia.productCode, { desde, soloMarcados });
+      const leido = await documentoService.ver(licencia.user.id, licencia.productCode, { desde, soloMarcados, pausarGenerico: false });
       // Una licencia, un tema: un Word de otro tema SÍ se humaniza (6-dic-2026),
       // con un aviso de que no va a las fases; sin tema guardado, el título se
       // toma de aquí si es de su investigación. Solo en la primera tanda.

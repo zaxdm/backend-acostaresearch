@@ -35,9 +35,11 @@ const projectRepository = require('../src/modules/projects/project.repository');
 const temaAtado = require('../src/modules/licensing/license.tema');
 const documentoService = require('../src/modules/projects/documento.service');
 const redaccion = require('../src/modules/projects/redaccion.service');
+require('../src/modules/mcp/mcp.recordatorio').conRecordatorio = async (nombre, respuesta) => respuesta;
 const { construirServidor } = require('../src/modules/mcp/mcp.tools');
 
 let enWord = null;
+let ultimaLectura;
 
 licenseService.recordUsage = async () => {};
 temaAtado.aplica = () => true;
@@ -45,7 +47,7 @@ temaAtado.avisoDeDocumentoAparte = () => null;
 projectRepository.buscar = async () => ({ id: 'p-1', tema: 'Comprensión lectora en secundaria' });
 documentoService.textoParaElTema = async () => ({ texto: 'Comprensión lectora', nombre: 'tesis.docx' });
 documentoService.lecturaDelReporte = async () => null;
-documentoService.ver = async () => enWord;
+documentoService.ver = async (userId, productCode, opciones) => { ultimaLectura = opciones; return enWord; };
 redaccion.loMarcadoEnCapitulos = async () => ({ sinTexto: true, sinReporte: false });
 redaccion.voz = async () => null;
 
@@ -115,4 +117,54 @@ test('"ver_mi_documento" sin nada humanizado, o en la tanda siguiente, no las re
   assert.doesNotMatch(salida(await herramienta('ver_mi_documento', {})), /SI PIDE OTRA PASADA/);
   enWord = LEIDO;
   assert.doesNotMatch(salida(await herramienta('ver_mi_documento', { desde: 10 })), /SI PIDE OTRA PASADA/);
+});
+
+test('ia anuncia la prueba como excepción explícita y muestra el historial 93 → 73 → 76', async () => {
+  enWord = { ...TODO_HUMANIZADO, tipoReporte: 'ia', pendientes: 10,
+    reporteIa: { fuente: 'turnitin', porcentaje: 76 }, rondasIa: [93, 73, 76],
+    pruebaIa: { fase: 'prueba', ids: [1, 2] }, lineas: ['¶1 Texto marcado de prueba.'] };
+  const t = salida(await herramienta('ver_lo_marcado', { reporte: 'ia' }));
+  assert.match(t, /93 % → 73 % → 76 %/);
+  assert.match(t, /EXCEPCIÓN A «REESCRÍBELOS TODOS»/);
+  assert.match(t, /SOLO la prueba consecutiva ¶1, ¶2/);
+  assert.match(t, /subir el reporte nuevo; no sigas/);
+  assert.doesNotMatch(t, /hasta que no quede ninguno/);
+});
+
+test('prueba guardada y prueba fallida no dicen que se dé otra pasada ni que ya no queda nada', async () => {
+  for (const fase of ['medir', 'material', 'sinMedida']) {
+    enWord = { ...TODO_HUMANIZADO, tipoReporte: 'ia', pruebaIa: { fase, limpios: 4, total: 10 }, reporteIa: { porcentaje: 76 } };
+    const t = salida(await herramienta('ver_lo_marcado', { reporte: 'ia' }));
+    assert.match(t, /EXCEPCIÓN/);
+    assert.doesNotMatch(t, /SI PIDE OTRA PASADA|NO QUEDA NINGUNO/);
+    if (fase === 'material') assert.match(t, /material propio.*fuente real.*"insistir": true/);
+    else assert.match(t, /"enlace_del_word".*medirlo.*reporte nuevo/);
+  }
+});
+
+test('el parámetro de insistencia llega al servicio y el aviso genérico ofrece seguir sin inventar', async () => {
+  enWord = { ...TODO_HUMANIZADO, pendientes: 1, avisoGenerico: true, lineas: ['¶1 Prosa sin apoyos.'] };
+  const t = salida(await herramienta('ver_lo_marcado', { reporte: 'todo', insistir: true }));
+  assert.equal(ultimaLectura.insistir, true);
+  assert.match(t, /AVISO DE TEXTO GENÉRICO/);
+  assert.match(t, /Antes de empezar, pide una vez material propio/);
+  assert.match(t, /seguir sin él.*No bloquea.*no inventes/);
+});
+
+test('corrección 2: los saltados del Word llegan al servicio antes de evaluar la prueba', async () => {
+  enWord = { ...TODO_HUMANIZADO, tipoReporte: 'ia', pruebaIa: { fase: 'medir' }, reporteIa: { porcentaje: 76 } };
+  await herramienta('ver_lo_marcado', { reporte: 'ia', saltar: ['¶10', '[¶12]'] });
+  assert.deepEqual(ultimaLectura.saltar, [10, 12]);
+});
+
+test('al guardar la prueba, la respuesta manda medir y no rehacer por Huella ni seguir de una vez', async () => {
+  const anterior = documentoService.humanizar;
+  documentoService.humanizar = async () => ({ guardados: 10, deshechos: 0, rechazados: [], avisos: ['Aviso de molde'],
+    muletillas: [], humanizados: 20, partidos: 0, marcadosPendientes: 10, marcadosPor: 'ia',
+    pruebaIa: { fase: 'medir' }, huella: { altos: [{ p: 1 }] } });
+  try {
+    const t = salida(await herramienta('humanizar_mi_documento', { parrafos: [{ p: 1, texto: 'Texto guardado.' }] }));
+    assert.match(t, /Da el Word.*medirlo.*reporte nuevo/);
+    assert.doesNotMatch(t, /sigue de una vez|rehaz cada uno una vez|rehazlos y vuelve/);
+  } finally { documentoService.humanizar = anterior; }
 });

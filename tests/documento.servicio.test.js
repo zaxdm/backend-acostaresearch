@@ -45,6 +45,18 @@ sustituir('../src/modules/projects/project.storage', {
   guardarReescritosDeDocumento: async (id, reescritos) => disco.set(`${id}:reescritos`, reescritos),
   leerReporteIaDeDocumento: async (id) => disco.get(`${id}:reporteIa`) ?? null,
   guardarReporteIaDeDocumento: async (id, reporte) => disco.set(`${id}:reporteIa`, reporte),
+  leerHistorialIa: async (id) => disco.get(`${id}:historialIa`) ?? [],
+  guardarEnHistorialIa: async (id, reporte, { soloExistente = false } = {}) => {
+    const anteriores = disco.get(`${id}:historialIa`) ?? [];
+    const clave = (r) => r.id ?? r.subidoAt;
+    const posicion = anteriores.findIndex((r) => clave(r) === clave(reporte));
+    if (soloExistente && posicion < 0) return;
+    if (posicion >= 0) anteriores[posicion] = reporte;
+    else anteriores.push(reporte);
+    disco.set(`${id}:historialIa`, anteriores.slice(-10));
+  },
+  leerControlIa: async (id) => structuredClone(disco.get(`${id}:controlIa`) ?? {}),
+  guardarControlIa: async (id, estado) => disco.set(`${id}:controlIa`, structuredClone(estado)),
   leerReporteSimilitud: async (id) => disco.get(`${id}:reporteSimilitud`) ?? null,
   guardarReporteSimilitud: async (id, reporte) => disco.set(`${id}:reporteSimilitud`, reporte),
   borrarReporteSimilitud: async (id) => disco.delete(`${id}:reporteSimilitud`),
@@ -94,6 +106,261 @@ test.beforeEach(() => {
   proyecto = null;
   conLicencia = ['METODO'];
   disco.clear();
+});
+
+async function prepararRonda(cantidad = 20, sinHumanizar = 0) {
+  const originales = Array.from({ length: cantidad + sinHumanizar }, (_, i) =>
+    `Territorio${String.fromCharCode(97 + i)} recoge las experiencias de las familias del barrio durante el trabajo de campo. ` +
+    'Sus vecinos relatan los problemas de acceso. Las visitas permiten entender sus dificultades cotidianas.');
+  await servicio.subir({ userId: 'u1', productCode: 'METODO', buffer: docx(originales), nombre: 'ronda.docx' });
+  const previos = Object.fromEntries(originales.slice(0, cantidad).map((original, i) => [i + 1, {
+    original, texto: original.replace('recoge', 'reúne'), // JSON antiguo, sin at ni campos de ronda.
+  }]));
+  disco.set('p1:reescritos', previos);
+  return originales;
+}
+
+async function subirIaFalso(porcentaje = 73, limpios = new Set()) {
+  const reporteIa = require('../src/modules/projects/project.reporte-ia');
+  const textos = documento.leer(disco.get('p1:original')).map((p) => disco.get('p1:reescritos')?.[p.id]?.texto ?? p.texto);
+  const palabras = textos.map((t) => t.split(/\s+/).map(reporteIa.normalizar).filter(Boolean));
+  const anterior = reporteIa.leer;
+  reporteIa.leer = async () => ({ tipo: 'ia', fuente: 'turnitin', porcentaje,
+    palabras: palabras.flat().join(' '), ia: palabras.map((xs, i) => (limpios.has(i + 1) ? '0' : '1').repeat(xs.length)).join('') });
+  try {
+    return await servicio.subirReporte({ userId: 'u1', productCode: 'METODO', buffer: Buffer.from('%PDF-'), nombre: 'ia.pdf' });
+  } finally { reporteIa.leer = anterior; }
+}
+
+const verIa = (extra = {}) => servicio.ver('u1', 'METODO', { soloMarcados: true, reporte: 'ia', ...extra });
+
+test('corrección 1: otro Word reinicia la prueba, resultado e indicación de texto genérico', async () => {
+  await prepararRonda(); await subirIaFalso(); await verIa();
+  const estado = disco.get('p1:controlIa');
+  estado.resultado = { reporte: 'anterior', exito: false, total: 10, limpios: 0 };
+  const otros = Array.from({ length: 15 }, (_, i) => `Paisaje${String.fromCharCode(97 + i)} presenta una diversidad de cultivos que requiere estudiar las condiciones de trabajo de sus agricultores.`);
+  await servicio.subir({ userId: 'u1', productCode: 'METODO', buffer: docx(otros), nombre: 'otro.docx' });
+  const nuevoEstado = disco.get('p1:controlIa');
+  assert.equal(nuevoEstado.prueba, undefined);
+  assert.equal(nuevoEstado.resultado, undefined);
+  assert.equal(nuevoEstado.genericoAvisado, undefined);
+  assert.equal(typeof nuevoEstado.huellaDocumento, 'string');
+  await subirIaFalso();
+  const r = await verIa();
+  assert.equal(r.avisoGenerico, true);
+  assert.equal(r.lineas.length, 15);
+  assert.equal(r.pruebaIa.fase, undefined);
+});
+
+test('corrección 1: el mismo trabajo conserva la prueba al heredar entradas con ids distintos', async () => {
+  const originales = await prepararRonda(25);
+  await subirIaFalso(); await verIa(); await guardarPrueba(originales);
+  await servicio.subir({ userId: 'u1', productCode: 'METODO', buffer: docx(['Apartado previo.', ...originales]), nombre: 'revision.docx' });
+  await subirIaFalso(60, new Set([2, 3, 4, 5, 6]));
+  const r = await verIa();
+  assert.equal(r.pruebaIa.fase, 'liberada');
+  assert.equal(r.pruebaIa.limpios, 5);
+  assert.equal(r.lineas.length, 20);
+  assert.equal(r.avisoGenerico, false);
+});
+
+test('corrección 2: saltar el único pendiente de la prueba pide medir y no vuelve a entregarlo', async () => {
+  const originales = await prepararRonda();
+  await subirIaFalso(); await verIa();
+  const cambios = originales.slice(0, 9).map((texto, i) => ({ p: i + 1, texto: texto.replace('recoge', 'registra') }));
+  assert.equal((await servicio.humanizar('u1', 'METODO', cambios)).guardados, 9);
+  const r = await verIa({ saltar: [10] });
+  assert.equal(r.pruebaIa.fase, 'medir');
+  assert.equal(r.lineas.length, 0);
+  assert.equal((await verIa()).pruebaIa.fase, 'medir');
+});
+
+test('corrección 5: añadir id a un reporte antiguo conserva lo rehecho después según su fecha', async () => {
+  await prepararRonda(1); await subirIaFalso();
+  const reporte = disco.get('p1:reporteIa');
+  delete reporte.id; delete reporte.marcasDocumento; delete reporte.humanizadosAntes;
+  reporte.subidoAt = '2020-01-01T00:00:00.000Z';
+  disco.get('p1:reescritos')[1].at = '2021-01-01T00:00:00.000Z';
+  await verIa();
+  assert.equal((await servicio.humanizar('u1', 'METODO', [], [])).marcadosPendientes, 0);
+  assert.equal((await verIa()).lineas.length, 0);
+});
+
+test('corrección 6: parrafosMarcados no deja una línea vacía entre bloqueados y return', () => {
+  const codigo = require('node:fs').readFileSync(require.resolve('../src/modules/projects/documento.service'), 'utf8');
+  const funcion = codigo.slice(codigo.indexOf('function parrafosMarcados('), codigo.indexOf('async function fichaDelPanel('));
+  assert.doesNotMatch(funcion, /const bloqueados = reescritura\.bloqueados\(buffer\);\r?\n\s*\r?\n\s*return/);
+});
+
+test('la cola del documento termina al alternar subida, lectura, reporte y guardado', { timeout: 5000 }, async () => {
+  const originales = await prepararRonda(1);
+  await Promise.all([
+    servicio.subir({ userId: 'u1', productCode: 'METODO', buffer: docx(originales), nombre: 'mismo.docx' }),
+    verIa(),
+    servicio.humanizar('u1', 'METODO', [{ p: 1, texto: originales[0].replace('recoge', 'registra') }]),
+  ]);
+  await subirIaFalso();
+  assert.equal((await verIa()).tipoReporte, 'ia');
+});
+
+test('prueba previa: 19 rehechos salen como siempre; con 20 solo diez consecutivos y los nunca humanizados', async () => {
+  await prepararRonda(19);
+  await subirIaFalso();
+  assert.equal((await verIa()).lineas.length, 19);
+  disco.clear(); proyecto = null;
+  await prepararRonda(20, 2);
+  await subirIaFalso();
+  const r = await verIa();
+  assert.deepEqual(r.pruebaIa.ids, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.equal(r.lineas.length, 12);
+  assert.equal(r.lineas.filter((l) => l.includes('[prueba de reescritura]')).length, 10);
+  assert.deepEqual((await verIa()).pruebaIa.ids, r.pruebaIa.ids);
+});
+
+async function guardarPrueba(originales) {
+  const cambios = originales.slice(0, 10).map((t, i) => ({ p: i + 1, texto: t.replace('recoge', 'registra').replace('Sus vecinos relatan', 'Los vecinos cuentan') }));
+  const a = await servicio.humanizar('u1', 'METODO', cambios.slice(0, 5));
+  const b = await servicio.humanizar('u1', 'METODO', cambios.slice(5));
+  assert.equal(a.guardados + b.guardados, 10, JSON.stringify([a.rechazados, b.rechazados]));
+  return { a, b, cambios };
+}
+
+test('dos guardados seguidos conservan la prueba, esperan medir y con exactamente la mitad limpia liberan el resto', async () => {
+  const originales = await prepararRonda();
+  await subirIaFalso();
+  await verIa();
+  const { b, cambios } = await guardarPrueba(originales);
+  assert.equal(b.pruebaIa.fase, 'medir');
+  assert.equal((await verIa()).lineas.length, 0);
+  const ronda = disco.get('p1:reporteIa').id;
+  assert.ok(Object.values(disco.get('p1:reescritos')).slice(0, 10).every((r) => r.pruebaIa === ronda));
+  // Volver a guardar una entrada no borra su pertenencia a la prueba.
+  await servicio.humanizar('u1', 'METODO', cambios.slice(0, 1));
+  assert.equal((await verIa()).pruebaIa.fase, 'medir');
+  await subirIaFalso(50, new Set([1, 2, 3, 4, 5]));
+  const nuevo = await verIa();
+  assert.equal(nuevo.pruebaIa.fase, 'liberada');
+  assert.equal(nuevo.lineas.length, 15);
+  assert.deepEqual(nuevo.rondasIa, [73, 50]);
+});
+
+test('con menos de la mitad limpia pide material, permite insistir y recuerda la decisión', async () => {
+  const originales = await prepararRonda(25);
+  await subirIaFalso(); await verIa(); await guardarPrueba(originales);
+  await subirIaFalso(76, new Set([1, 2, 3, 4]));
+  const fallida = await verIa();
+  assert.equal(fallida.pruebaIa.fase, 'material');
+  assert.equal(fallida.lineas.length, 0);
+  assert.equal((await verIa({ insistir: true })).lineas.length, 21);
+  assert.equal((await verIa()).lineas.length, 21);
+});
+
+test('el aviso genérico se da una vez por documento en ia y todo, y no aparece en rojo ni similitud', async () => {
+  await prepararRonda(20);
+  const todo = await servicio.ver('u1', 'METODO', { soloMarcados: true, reporte: 'todo' });
+  assert.equal(todo.avisoGenerico, true);
+  await subirIaFalso();
+  assert.equal((await verIa()).avisoGenerico, false);
+  assert.equal((await servicio.ver('u1', 'METODO', { soloMarcados: true, reporte: 'rojo' })).avisoGenerico, undefined);
+  disco.delete('p1:controlIa');
+  assert.equal((await verIa()).avisoGenerico, true);
+  assert.equal((await verIa()).avisoGenerico, false);
+});
+
+test('si falla el historial la subida de IA sigue y conserva su reporte vigente', async () => {
+  await prepararRonda(1);
+  const almacen = require('../src/modules/projects/project.storage');
+  const anterior = almacen.guardarEnHistorialIa;
+  almacen.guardarEnHistorialIa = async () => { throw new Error('disco del historial lleno'); };
+  try {
+    assert.equal((await subirIaFalso(93)).porcentaje, 93);
+    assert.equal(disco.get('p1:reporteIa').porcentaje, 93);
+  } finally { almacen.guardarEnHistorialIa = anterior; }
+});
+
+test('el OCR conserva sus palabras al terminar aunque otra subida ya sea el vigente', async () => {
+  await prepararRonda(1);
+  const lector = require('../src/modules/projects/project.reporte-ia');
+  const anterior = lector.leer;
+  let terminar;
+  let iniciado;
+  const inicio = new Promise((resolve) => { iniciado = resolve; });
+  lector.leer = async (buffer, opciones) => {
+    if (opciones?.ocr) { iniciado(); return new Promise((resolve) => { terminar = resolve; }); }
+    return { tipo: 'ia', fuente: 'turnitin', porcentaje: 93, porLeer: true };
+  };
+  try {
+    await servicio.subirReporte({ userId: 'u1', productCode: 'METODO', buffer: Buffer.from('%PDF-'), nombre: 'fotos.pdf' });
+    await inicio;
+    lector.leer = anterior;
+    await subirIaFalso(76);
+    terminar({ palabras: 'las palabras recuperadas del reporte anterior', ia: '1111111' });
+    for (let i = 0; i < 30 && disco.get('p1:historialIa')[0].leyendo; i += 1) {
+      await new Promise(setImmediate);
+    }
+    assert.equal(disco.get('p1:reporteIa').porcentaje, 76);
+    const historial = disco.get('p1:historialIa');
+    assert.deepEqual(historial.map((r) => r.porcentaje), [93, 76]);
+    assert.equal(historial[0].leyendo, undefined);
+    assert.equal(historial[0].palabras, 'las palabras recuperadas del reporte anterior');
+  } finally { lector.leer = anterior; }
+});
+
+test('un reporte antiguo con fuente y sin campos nuevos entra en la prueba; saltar no reserva otra ventana', async () => {
+  await prepararRonda();
+  await subirIaFalso();
+  const r = disco.get('p1:reporteIa');
+  delete r.id; delete r.marcasDocumento; delete r.humanizadosAntes;
+  const primera = await verIa();
+  assert.equal(primera.pruebaIa.ids.length, 10);
+  assert.equal((await verIa({ desde: 11 })).lineas.length, 0);
+  assert.deepEqual((await verIa()).pruebaIa.ids, primera.pruebaIa.ids);
+});
+
+test('el aviso genérico cuenta las citas AR guardadas sobre el Word', async () => {
+  await prepararRonda(20);
+  disco.set('p1:citas', { 1: 'Texto con fuente [AR11111111].', 2: 'Texto con fuente [AR11111111].' });
+  assert.equal((await servicio.ver('u1', 'METODO', { soloMarcados: true, reporte: 'todo' })).avisoGenerico, false);
+});
+
+test('al terminar OCR actualiza también el historial del vigente, sin duplicar la ronda', async () => {
+  await prepararRonda(1);
+  const lector = require('../src/modules/projects/project.reporte-ia');
+  const anterior = lector.leer;
+  lector.leer = async (buffer, opciones) => opciones?.ocr
+    ? { palabras: 'texto recuperado por el OCR', ia: '11111' }
+    : { tipo: 'ia', fuente: 'turnitin', porcentaje: 73, porLeer: true };
+  try {
+    await servicio.subirReporte({ userId: 'u1', productCode: 'METODO', buffer: Buffer.from('%PDF-'), nombre: 'fotos.pdf' });
+    for (let i = 0; i < 30 && disco.get('p1:reporteIa').leyendo; i += 1) await new Promise(setImmediate);
+    assert.equal(disco.get('p1:reporteIa').palabras, 'texto recuperado por el OCR');
+    const historial = disco.get('p1:historialIa');
+    assert.equal(historial.length, 1);
+    assert.equal(historial[0].leyendo, undefined);
+    assert.equal(historial[0].palabras, 'texto recuperado por el OCR');
+  } finally { lector.leer = anterior; }
+});
+
+test('una prueba de IA no cambia el guardado en todo ni rojo', async () => {
+  const originales = await prepararRonda();
+  await subirIaFalso(); await verIa();
+  for (const reporte of ['todo', 'rojo']) {
+    await servicio.ver('u1', 'METODO', { soloMarcados: true, reporte });
+    const r = await servicio.humanizar('u1', 'METODO', [{ p: 1, texto: originales[0].replace('recoge', 'registra') }]);
+    assert.equal(r.guardados, 1);
+    assert.ok(!r.pruebaIa);
+  }
+});
+
+test('al cambiar el Word no reutiliza el mapa de números de párrafo del reporte anterior', async () => {
+  const originales = await prepararRonda(1);
+  await subirIaFalso();
+  const antes = disco.get('p1:reporteIa').huellaDocumento;
+  await servicio.subir({ userId: 'u1', productCode: 'METODO', buffer: docx(['Un título ajeno delante.', ...originales]), nombre: 'ronda.docx' });
+  const leido = await verIa();
+  assert.notEqual(disco.get('p1:reporteIa').huellaDocumento, antes);
+  assert.equal(leido.lineas.length, 1);
+  assert.ok(leido.lineas.every((l) => l.startsWith('¶2 ')));
 });
 
 test('sin licencia del método no se sube nada', async () => {

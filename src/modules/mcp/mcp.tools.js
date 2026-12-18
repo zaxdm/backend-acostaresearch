@@ -1651,7 +1651,8 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         'que lo suba por ese enlace. ' +
         'PARA HUMANIZAR CON SU REPORTE DE IA ("reporte": "ia"): si subió el reporte de IA de Turnitin o el de ' +
         'Huella IA (PDF), devuelve solo los párrafos que marcó, también los ya humanizados que sigue marcando, ' +
-        'con las reglas para hacerlo DE UNA VEZ. Subirlo es opcional: sin reporte, "ia" trabaja lo rojo o, si ' +
+        'con las reglas para hacerlo DE UNA VEZ, salvo la prueba previa cuando siguen marcados 20 o más ya ' +
+        'humanizados: primero hasta 10 consecutivos y un reporte nuevo. Subirlo es opcional: sin reporte, "ia" trabaja lo rojo o, si ' +
         'no hay rojo, toda la prosa. ' +
         'PARA HUMANIZAR, CON SU PROPIO RESALTADO: si el tesista dice que marcó en rojo en su Word lo que hay ' +
         'que humanizar (con el resaltador o con la letra en rojo), usa "reporte": "rojo": devuelve solo lo rojo ' +
@@ -1691,12 +1692,16 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
               'true solo cuando el tesista ya te contestó que se trabaje su Word subido aunque no sea de su ' +
               'tesis. Pásalo en todas las llamadas siguientes.',
           },
+          insistir: {
+            type: 'boolean',
+            description: 'Solo con Word y reporte de IA: true si el tesista, informado del resultado de la prueba y de que se necesita material propio, insiste en seguir sin él.',
+          },
         },
         required: ['reporte'],
         additionalProperties: false,
       }),
     },
-    async ({ reporte: pedido, saltar, capitulo, otroDocumento = false }) => {
+    async ({ reporte: pedido, saltar, capitulo, otroDocumento = false, insistir = false }) => {
       await licenseService.recordUsage({ licenseId: licencia.id, tool: 'ver_lo_marcado' });
       // "ia" es el reporte de IA de Turnitin o de Huella (11-dic-2026). Sin él subido, el documento
       // y los capítulos responden con lo rojo o con toda la prosa, y se sigue con ese tipo.
@@ -1726,7 +1731,8 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         const enWord =
           reporte === 'todo' && capitulo
             ? null
-            : await documentoService.ver(userId, productCode, { soloMarcados: true, reporte });
+            : await documentoService.ver(userId, productCode, { soloMarcados: true, reporte, insistir,
+                saltar: fuera.map((x) => /^¶(\d+)$/.exec(x)?.[1]).filter(Boolean).map(Number) });
         // Sin reporte de IA que cuadre con su Word, "ia" sigue con lo rojo o con toda la prosa.
         if (reporte === 'ia' && enWord?.tipoReporte) reporte = enWord.tipoReporte;
         // Un Word de otro tema SÍ se humaniza (6-dic-2026); solo se avisa de que no va a las fases.
@@ -1770,7 +1776,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
               '(el que muestra su texto con los colores); cuando diga que lo subió, vuelve a llamar aquí.',
           );
         }
-        if (enWord?.tipoReporte && enWord.marcados > 0) {
+        if (enWord?.tipoReporte && (enWord.marcados > 0 || enWord.pruebaIa?.fase)) {
           const saltados = new Set(fuera.map((x) => x.replace(/^¶/, '')));
           const lineas = enWord.lineas.filter((l) => !saltados.has(/^¶(\d+)/.exec(l)?.[1]));
           return texto(avisoOtroTema + respuestaLoMarcado({ ...enWord, lineas, modo: 'documento', tipo: reporte }));
@@ -4443,6 +4449,27 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
   }
 
   /** Lo marcado por un reporte, con sus reglas y la voz, para el Word subido o los capítulos. */
+  function avisoDePruebaIa(prueba) {
+    if (!prueba?.fase) return '';
+    const excepcion = 'EXCEPCIÓN A «REESCRÍBELOS TODOS» DE LAS REGLAS DEL REPORTE DE IA: ';
+    if (prueba.fase === 'prueba') return excepcion + 'de los ya humanizados trabaja SOLO la prueba consecutiva ' +
+      `${prueba.ids.map((id) => `¶${id}`).join(', ')}. Los nunca humanizados se trabajan como siempre. ` +
+      'Tras guardar la prueba, entrega el Word con "enlace_del_word", pide medirlo completo y subir el reporte nuevo; no sigas con los demás rehechos.';
+    if (prueba.fase === 'medir' || prueba.fase === 'sinMedida') return excepcion +
+      'la prueba ya se reservó o guardó. No entregues más rehechos ni propongas otra pasada. Da el Word con "enlace_del_word", ' +
+      'pide medirlo y subir el reporte nuevo. Evalúa los guardados y ubicados si alcanzan al menos la mitad de la prueba; ' +
+      'si no, se prepara otra prueba con ese reporte, sin pedir reportes indefinidamente.';
+    if (prueba.fase === 'material') return excepcion +
+      `solo ${prueba.limpios} de ${prueba.total} párrafos de la prueba salieron limpios, menos de la mitad. ` +
+      'No propongas otra pasada. Pide material propio del tesista (un caso, ejemplo o fuente real), sin inventar. ' +
+      'Si tras saberlo insiste en seguir sin ese material, llama a "ver_lo_marcado" con "reporte": "ia", "insistir": true. ' +
+      'Los nunca humanizados se trabajan como siempre.';
+    if (prueba.fase === 'liberada') return prueba.pocos
+      ? 'Quedan menos de 20 párrafos repetidos en este reporte; se trabajan normalmente.'
+      : `PRUEBA: ${prueba.limpios} de ${prueba.total} guardados y ubicados salieron limpios, al menos la mitad; se libera el resto para este reporte.`;
+    return 'El tesista insistió en continuar tras conocer la advertencia; trabaja lo marcado sin inventar material ni prometer porcentajes.';
+  }
+
   function respuestaLoMarcado(leido) {
     const similitud = leido.tipo === 'similitud';
     const rojo = leido.tipo === 'rojo';
@@ -4464,7 +4491,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
       guardar,
       cliente,
     })}`;
-    const cabecera = todo
+    const cabeceraBase = todo
       ? leido.modo === 'capitulos'
         ? `Humanizar ${leido.capitulo ? `el capítulo «${leido.capitulo}»` : 'los capítulos guardados'}`
         : `Humanizar «${leido.nombre}» entero`
@@ -4480,6 +4507,15 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
           (ficha.fuentes?.length
             ? `${N}Fuentes principales: ${ficha.fuentes.slice(0, 8).map((f) => `${f.n}. ${f.nombre} ${f.porcentaje} %`).join(' · ')}`
             : '');
+    const cabecera = cabeceraBase + (ia && leido.rondasIa?.length > 1
+      ? `${N}Rondas de IA: ${leido.rondasIa.map((p) => `${p ?? '*'} %`).join(' → ')}` : '');
+    const avisoPrueba = ia ? avisoDePruebaIa(leido.pruebaIa) : '';
+    const limitada = ['prueba', 'medir', 'material', 'sinMedida'].includes(leido.pruebaIa?.fase);
+    if (ia && limitada && leido.lineas.length === 0) return `${cabecera}${N}${N}${avisoPrueba}`;
+    const generico = leido.avisoGenerico
+      ? 'AVISO DE TEXTO GENÉRICO: menos del 10 % de la prosa trae citas, años, cifras, comillas o [AR]. Antes de empezar, ' +
+        'pide una vez material propio del tesista (caso, ejemplo o fuente real), ofreciéndole seguir sin él. No bloquea el trabajo; no inventes datos ni fuentes.' + N + N
+      : '';
     if (leido.lineas.length === 0 && todo) {
       return (
         `${cabecera} · ${leido.marcados} párrafos · NO QUEDA NINGUNO POR HUMANIZAR.${N}${N}` +
@@ -4532,7 +4568,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
     return (
       `${cabecera} · ${leido.marcados} párrafos${todo ? '' : ' marcados'} · faltan ${leido.pendientes} · en esta tanda ` +
       `${leido.lineas.length}${porCapitulo}.${N}${N}` +
-      reglas +
+      generico + reglas + (avisoPrueba ? `${avisoPrueba}${N}${N}` : '') +
       `PÁRRAFOS (lo que va entre paréntesis y corchetes al principio NO es del texto):${N}` +
       `${leido.lineas.join(N)}${N}${N}` +
       (similitud
@@ -4544,7 +4580,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
       (leido.modo === 'capitulos' || similitud || rojo || todo || ia
         ? `"ver_lo_marcado" con "reporte": "${leido.tipo}"${leido.capitulo ? ` y "capitulo": "${leido.capitulo}"` : ''}`
         : '"ver_mi_documento" con "solo_marcados": true') +
-      ' hasta que no quede ninguno.'
+      (limitada ? '. Respeta la excepción de la prueba antes de rehacer más párrafos.' : ' hasta que no quede ninguno.')
     );
   }
 
@@ -5058,11 +5094,11 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
             : '';
         const avisos =
           r.avisos.length > 0
-            ? `${N}${N}AVISOS (ya guardados; rehazlos y vuelve a mandarlos):${N}${r.avisos.join(N)}`
+            ? `${N}${N}AVISOS (ya guardados; ${['medir', 'material', 'sinMedida'].includes(r.pruebaIa?.fase) ? 'revísalos tras medir la prueba' : 'rehazlos y vuelve a mandarlos'}):${N}${r.avisos.join(N)}`
             : '';
         // Huella IA mide lo recién guardado (11-dic-2026): lo que da alto se rehace UNA vez ahora mismo.
         const lista = (xs) => xs.map((x) => `¶${x.p}`).join(', ');
-        const porHuella =
+        const porHuella = ['medir', 'material', 'sinMedida'].includes(r.pruebaIa?.fase) ? '' :
           (r.huella?.altos?.length > 0
             ? `${N}${N}HUELLA IA, el detector, todavía ve como IA: ${lista(r.huella.altos)}. ANTES DE SEGUIR, ` +
               'rehaz cada uno una vez desde la idea con la misma receta: otra forma de empezar, otro orden de las ' +
@@ -5081,7 +5117,9 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
               r.muletillas.map((m) => `«${m.frase}» ${m.veces} veces`).join(' · ')
             : '';
         const siguiente =
-          r.marcadosPendientes === null
+          r.pruebaIa?.fase && ['prueba', 'medir', 'material', 'sinMedida'].includes(r.pruebaIa.fase)
+            ? avisoDePruebaIa(r.pruebaIa)
+            : r.marcadosPendientes === null
             ? 'Si quedan párrafos por humanizar, trabaja el bloque siguiente según el modo elegido con "ver_lo_marcado" ("reporte": ' +
               '"todo"). Al terminar, dale su Word con "enlace_del_word" para que lo revise: es su mismo ' +
               'documento con su formato. No le armes tú otro Word.'

@@ -46,6 +46,7 @@ const ABREVIATURA = /\b(et al|p|pp|vol|núm|n\.°|N|Dr|Dra|Sr|Sra|Ed|eds|art|art
 /** Las oraciones de un párrafo, sin cortar en «et al.» ni en «N.°». */
 function oraciones(texto) {
   return String(texto)
+    .replace(/^\s*\d+\.\s+/, '')
     .replace(ABREVIATURA, (m) => m.replace('.', '\u0000'))
     .split(/(?<=[.!?])\s+/)
     .map((o) => o.replace(/\u0000/g, '.').trim())
@@ -443,6 +444,31 @@ const decimales = (texto) =>
 function avisosDeConjunto(entradas) {
   const avisos = [];
   const lista = entradas.map(([id, texto]) => [String(id), String(texto)]);
+  // Comparar solo prosa con su original; las llamadas antiguas [id, texto] siguen siendo válidas.
+  const prosa = entradas.filter(([, texto, original]) => typeof original === 'string' && palabrasDe(texto) >= 12 && palabrasDe(original) >= 12);
+  if (prosa.length >= 10) {
+    const reparto = new Map();
+    for (const [, texto] of prosa) {
+      const n = oraciones(texto).length;
+      reparto.set(n, (reparto.get(n) ?? 0) + 1);
+    }
+    const [numero, cantidad] = [...reparto].sort((a, b) => b[1] - a[1])[0];
+    const antes = prosa.filter(([, , original]) => oraciones(original).length === numero).length;
+    if (cantidad >= prosa.length * 0.7 && antes < prosa.length * 0.7) {
+      avisos.push(`MOLDE DE ORACIONES: ${cantidad} de ${prosa.length} párrafos humanizados tienen ${numero} oraciones; ` +
+        `en el original eran ${antes}. Recupera la variedad según las ideas, sin partir en frases cortas ni forzar otro molde.`);
+    }
+    const original = prosa.map(([, , t]) => t).join('\n');
+    const nuevo = prosa.map(([, t]) => t).join('\n');
+    for (const enlace of ['porque', 'de modo que', 'ya que', 'así que', 'por eso']) {
+      const a = cuantas(original, enlace);
+      const b = cuantas(nuevo, enlace);
+      if (b >= 5 && b >= a * 3 && b - a >= 4) {
+        avisos.push(`MOLDE DE ENLACES: «${enlace}» creció de ${a} a ${b} en todo lo humanizado. Revisa las uniones ` +
+          'según las ideas; no lo sustituyas en cadena por otro enlace ni partas en frases cortas.');
+      }
+    }
+  }
 
   // La misma apertura en tres o más párrafos humanizados (regla ENTRE BLOQUES de la 4.5, 11-dic-2026).
   const porApertura = new Map();

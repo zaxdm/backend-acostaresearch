@@ -281,7 +281,9 @@ test('humanizar_mi_documento guarda por bloques sin reporte, o de una vez con el
   assert.match(descripcion('ver_lo_marcado'), /"reporte": "ia"[\s\S]*Turnitin o el de[\s\S]*Huella IA[\s\S]*DE UNA VEZ[\s\S]*opcional/);
   assert.match(descripcion('subir_mi_documento'), /REPORTE DE IA[\s\S]*Huella IA[\s\S]*OPCIONAL/);
   assert.match(descripcion('ver_lo_marcado'), /"todo"[\s\S]*ENTRADA POR DEFECTO/);
-  assert.deepEqual(Object.keys(esquema('ver_lo_marcado').properties), ['reporte', 'capitulo', 'saltar', 'otroDocumento']);
+  assert.deepEqual(Object.keys(esquema('ver_lo_marcado').properties), ['reporte', 'capitulo', 'saltar', 'otroDocumento', 'insistir']);
+  assert.equal(esquema('ver_lo_marcado').properties.insistir.type, 'boolean');
+  assert.deepEqual(esquema('ver_lo_marcado').required, ['reporte']);
   assert.match(d, /\[APARTE\]/);
   assert.match(d, /cifras/);
   assert.match(d, /enlace_del_word/);

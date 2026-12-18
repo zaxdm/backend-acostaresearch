@@ -394,6 +394,8 @@ function rutaDeDocumento(projectId, que) {
     citas: 'documento-citas.json',
     reescritos: 'documento-reescritos.json',
     reporteIa: 'documento-reporte-ia.json',
+    historialIa: 'documento-reportes-ia.json',
+    controlIa: 'documento-humanizador-ia.json',
     reporteSimilitud: 'documento-reporte-similitud.json',
     observaciones: 'documento-observaciones.json',
     voz: 'voz-del-tesista.json',
@@ -453,6 +455,22 @@ const leerReporteIaDeDocumento = (projectId) => leerJson(rutaDeDocumento(project
 const guardarReporteIaDeDocumento = (projectId, reporte) =>
   escribirJson(rutaDeDocumento(projectId, 'reporteIa'), reporte);
 
+const leerControlIa = async (projectId) => (await leerJson(rutaDeDocumento(projectId, 'controlIa'))) ?? {};
+const guardarControlIa = (projectId, estado) => escribirJson(rutaDeDocumento(projectId, 'controlIa'), estado);
+const leerHistorialIa = async (projectId) => (await leerJson(rutaDeDocumento(projectId, 'historialIa'))) ?? [];
+
+function guardarEnHistorialIa(projectId, reporte, { soloExistente = false } = {}) {
+  return enSerie(`historial-ia:${projectId}`, async () => {
+    const anteriores = await leerHistorialIa(projectId);
+    const clave = (r) => r.id ?? r.subidoAt;
+    const posicion = anteriores.findIndex((r) => clave(r) === clave(reporte));
+    if (soloExistente && posicion < 0) return;
+    if (posicion >= 0) anteriores[posicion] = reporte;
+    else anteriores.push(reporte);
+    await escribirJson(rutaDeDocumento(projectId, 'historialIa'), anteriores.slice(-10));
+  });
+}
+
 /** El reporte de similitud de Turnitin, igual que el de IA. Null si no subió ninguno. */
 const leerReporteSimilitud = (projectId) => leerJson(rutaDeDocumento(projectId, 'reporteSimilitud'));
 
@@ -503,7 +521,7 @@ const guardarHumanizadosDeCapitulos = (projectId, huellas) =>
 
 async function borrarDocumento(projectId) {
   let habia = false;
-  for (const que of ['original', 'ficha', 'citas', 'reescritos', 'reporteIa', 'reporteSimilitud']) {
+  for (const que of ['original', 'ficha', 'citas', 'reescritos', 'reporteIa', 'historialIa', 'controlIa', 'reporteSimilitud']) {
     try {
       await fs.unlink(rutaDeDocumento(projectId, que));
       habia = true;
@@ -628,6 +646,10 @@ module.exports = {
   guardarReescritosDeDocumento,
   leerReporteIaDeDocumento,
   guardarReporteIaDeDocumento,
+  leerHistorialIa,
+  guardarEnHistorialIa,
+  leerControlIa,
+  guardarControlIa,
   leerReporteSimilitud,
   guardarReporteSimilitud,
   borrarReporteSimilitud,

@@ -31,11 +31,14 @@ const DIA = 24 * 60 * 60 * 1000;
 const pagos = new Map();
 const usuarios = new Map();
 const licencias = new Map();
-const llamadas = { entregas: [], devoluciones: [], fallos: [], avisos: [], cuentas: [], revocadas: [], acortadas: [], descontados: [] };
+const llamadas = { entregas: [], devoluciones: [], fallos: [], avisos: [], avisosProgramador: [], cuentas: [], revocadas: [], acortadas: [], descontados: [] };
 
-falsificar('../src/config/env', { hotmartEnabled: true, HOTMART_HOTTOK: HOTTOK });
+falsificar('../src/config/env', { hotmartEnabled: true, HOTMART_HOTTOK: HOTTOK, APP_URL: 'https://acostaresearch.com' });
 falsificar('../src/config/logger', { info() {}, warn() {}, error() {} });
-falsificar('../src/lib/notify', { avisarAlAdmin: (aviso) => llamadas.avisos.push(aviso) });
+falsificar('../src/lib/notify', {
+  avisarAlAdmin: (aviso) => llamadas.avisos.push(aviso),
+  avisarAlProgramador: (aviso) => llamadas.avisosProgramador.push(aviso),
+});
 falsificar('../src/modules/licensing/license.repository', {
   findById: async (id) => licencias.get(id) ?? null,
   acortar: async (id, expiresAt) => {
@@ -92,6 +95,7 @@ falsificar('../src/modules/payments/payment.repository', {
   fail: async (id, datos) => {
     llamadas.fallos.push({ id, ...datos });
     pagos.get(id).status = 'FAILED';
+    pagos.get(id).rawResponse = JSON.stringify(datos.rawResponse);
   },
 });
 falsificar('../src/modules/payments/payment.delivery', {
@@ -293,6 +297,137 @@ test('una compra cancelada cierra la orden abierta; un evento ajeno no toca nada
   assert.equal((await webhook.procesarAviso(aviso('PURCHASE_CANCELED', { sck: 'hm_abc' }))).resultado, 'cancelado');
   assert.equal(llamadas.fallos[0].errorCode, 'HOTMART_CANCELADA');
   assert.equal((await webhook.procesarAviso(aviso('PURCHASE_PROTEST'))).resultado, 'ignorado');
+});
+
+test('rechazo PENDING: cierra y avisa una vez solo al programador, sin datos del comprador', async () => {
+  usuarios.set('rosa@gmail.com', { id: 'user-rosa', email: 'rosa@gmail.com', firstName: 'Rosa' });
+  pagos.set('pago-web', {
+    id: 'pago-web', userId: 'user-rosa', provider: 'HOTMART', providerOrderId: 'hm_abc', status: 'PENDING',
+    plan: { ...PLAN, name: 'Plan de la fila' },
+  });
+  const rechazo = aviso('PURCHASE_CANCELED', { sck: 'hm_abc' });
+  rechazo.data.buyer.country = 'Perú';
+  rechazo.data.purchase.price = { value: 800, currency_value: 'MXN' };
+  rechazo.data.purchase.payment = {
+    refusal_reason: 'Existe algum tipo de restrição no cartão. Tente realizar a compra novamente com outro cartão ou meio de pagamento.',
+  };
+
+  assert.deepEqual(await webhook.procesarAviso(rechazo), { resultado: 'cancelado', paymentId: 'pago-web' });
+  assert.deepEqual(await webhook.procesarAviso(rechazo), { resultado: 'ignorado' });
+  assert.equal(pagos.get('pago-web').status, 'FAILED');
+  assert.equal(llamadas.fallos.length, 1);
+  assert.equal(llamadas.avisos.length, 0);
+  assert.deepEqual(llamadas.avisosProgramador, [{
+    titulo: 'Hotmart: pago rechazado',
+    mensaje: 'Plan de la fila · 800 MXN · tarjeta con restricción',
+    etiquetas: ['warning'],
+    enlace: 'https://acostaresearch.com/admin/accesos',
+  }]);
+  assert.doesNotMatch(JSON.stringify(llamadas.avisosProgramador), /rosa|tecocha|díaz|gmail|Perú|hm_abc/i);
+  assert.equal(llamadas.entregas.length, 0);
+});
+
+test('rechazo FAILED: otra transacción avisa sin modificar la fila', async () => {
+  const fila = {
+    id: 'pago-web', provider: 'HOTMART', providerOrderId: 'hm_abc', status: 'FAILED',
+    rawResponse: JSON.stringify(aviso('PURCHASE_CANCELED', { sck: 'hm_abc', transaccion: 'HP-ANTERIOR' })),
+  };
+  pagos.set(fila.id, { ...fila });
+
+  assert.deepEqual(await webhook.procesarAviso(aviso('PURCHASE_CANCELED', { sck: 'hm_abc' })), { resultado: 'ignorado' });
+
+  assert.equal(llamadas.avisosProgramador.length, 1);
+  assert.equal(llamadas.avisos.length, 0);
+  assert.equal(llamadas.fallos.length, 0);
+  assert.deepEqual(pagos.get(fila.id), fila);
+});
+
+test('rechazo FAILED: rawResponse nulo o JSON inválido no rompe el aviso', async () => {
+  for (const rawResponse of [null, '{inválido', 'null']) {
+    const fila = { id: 'pago-web', provider: 'HOTMART', providerOrderId: 'hm_abc', status: 'FAILED', rawResponse };
+    pagos.set(fila.id, { ...fila });
+
+    assert.deepEqual(await webhook.procesarAviso(aviso('PURCHASE_CANCELED', { sck: 'hm_abc' })), { resultado: 'ignorado' });
+    assert.deepEqual(pagos.get(fila.id), fila);
+  }
+  assert.equal(llamadas.avisosProgramador.length, 3);
+  assert.equal(llamadas.fallos.length, 0);
+});
+
+test('rechazo de PAID, REFUNDED u otro estado cerrado no avisa ni modifica la fila', async () => {
+  for (const status of ['PAID', 'REFUNDED', 'COMPLETED']) {
+    const fila = { id: 'pago-web', provider: 'HOTMART', providerOrderId: 'hm_abc', status };
+    pagos.set(fila.id, { ...fila });
+
+    assert.deepEqual(await webhook.procesarAviso(aviso('PURCHASE_CANCELED', { sck: 'hm_abc' })), { resultado: 'ignorado' });
+    assert.deepEqual(pagos.get(fila.id), fila);
+  }
+  assert.equal(llamadas.avisosProgramador.length, 0);
+  assert.equal(llamadas.avisos.length, 0);
+  assert.equal(llamadas.fallos.length, 0);
+});
+
+test('rechazo CANCELLED, sin sck o sin fila: avisa y devuelve ignorado sin tocar pagos', async () => {
+  const fila = { id: 'pago-web', provider: 'HOTMART', providerOrderId: 'hm_abc', status: 'CANCELLED' };
+  pagos.set(fila.id, { ...fila });
+  for (const sck of ['hm_abc', undefined, 'hm_desconocido']) {
+    const rechazo = aviso('PURCHASE_CANCELED', { sck });
+    rechazo.data.product.name = 'Producto del aviso';
+    assert.deepEqual(await webhook.procesarAviso(rechazo), { resultado: 'ignorado' });
+    assert.deepEqual([...pagos.values()], [fila]);
+  }
+  assert.equal(llamadas.avisosProgramador.length, 3);
+  assert.equal(llamadas.avisosProgramador[0].mensaje, `${PLAN.name} · 170 PEN · sin motivo indicado`);
+  assert.equal(llamadas.avisosProgramador[1].mensaje, 'Producto del aviso · 170 PEN · sin motivo indicado');
+  assert.equal(llamadas.avisosProgramador[2].mensaje, 'Producto del aviso · 170 PEN · sin motivo indicado');
+  assert.equal(llamadas.avisos.length, 0);
+  assert.equal(llamadas.fallos.length, 0);
+  assert.equal(llamadas.cuentas.length, 0);
+});
+
+for (const [motivo, traduccion] of [
+  ['Fraud attempt detected.', 'intento de fraude detectado'],
+  ['Purchase refused due to 3DS validation', 'no pasó la verificación 3DS del banco'],
+]) {
+  test(`rechazo: traduce «${motivo}»`, async () => {
+    const rechazo = aviso('PURCHASE_CANCELED');
+    rechazo.data.purchase.payment = { refusal_reason: motivo };
+
+    await webhook.procesarAviso(rechazo);
+
+    assert.equal(llamadas.avisosProgramador[0]?.mensaje, `${PLAN.name} · 170 PEN · ${traduccion}`);
+    assert.equal(llamadas.avisos.length, 0);
+  });
+}
+
+test('rechazo: motivo desconocido conserva el texto y lo recorta a 200 caracteres', async () => {
+  const rechazo = aviso('PURCHASE_CANCELED');
+  const motivo = 'Otro motivo de rechazo. '.repeat(12);
+  rechazo.data.purchase.payment = { refusal_reason: motivo };
+
+  await webhook.procesarAviso(rechazo);
+
+  assert.equal(llamadas.avisosProgramador[0]?.mensaje, `${PLAN.name} · 170 PEN · ${motivo.slice(0, 200)}`);
+});
+
+test('rechazo: sin payment, motivo, precio, compra o data también avisa', async () => {
+  const sinMotivo = aviso('PURCHASE_CANCELED');
+  sinMotivo.data.purchase.payment = {};
+  const sinPrecio = aviso('PURCHASE_CANCELED');
+  delete sinPrecio.data.purchase.price;
+  for (const rechazo of [
+    aviso('PURCHASE_CANCELED'), sinMotivo, sinPrecio,
+    { event: 'PURCHASE_CANCELED', data: {} }, { event: 'PURCHASE_CANCELED' },
+  ]) {
+    assert.deepEqual(await webhook.procesarAviso(rechazo), { resultado: 'ignorado' });
+  }
+  assert.equal(llamadas.avisosProgramador.length, 5);
+  for (const notificacion of llamadas.avisosProgramador) {
+    assert.match(notificacion.mensaje, /sin motivo indicado$/);
+    assert.doesNotMatch(notificacion.mensaje, /undefined|null/);
+  }
+  assert.equal(llamadas.avisos.length, 0);
+  assert.equal(llamadas.fallos.length, 0);
 });
 
 test('una orden que Hotmart canceló se entrega si después llega la aprobación', async () => {

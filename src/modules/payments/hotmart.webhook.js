@@ -3,7 +3,7 @@
 const crypto = require('node:crypto');
 const env = require('../../config/env');
 const logger = require('../../config/logger');
-const { avisarAlAdmin } = require('../../lib/notify');
+const { avisarAlAdmin, avisarAlProgramador } = require('../../lib/notify');
 const billingRepository = require('../billing/billing.repository');
 const licenseRepository = require('../licensing/license.repository');
 const licenseService = require('../licensing/license.service');
@@ -284,16 +284,49 @@ async function devolver(aviso, errorCode) {
   return { resultado: 'devuelto', acceso, paymentId: pago.id };
 }
 
-async function cancelar(aviso) {
-  const sck = aviso.data?.purchase?.origin?.sck;
-  const pago = sck ? await paymentRepository.findByOrderId(hotmartProvider.code, sck) : null;
-  if (!pago || pago.status !== 'PENDING') return { resultado: 'ignorado' };
+const MOTIVOS_RECHAZO = new Map([
+  ['Existe algum tipo de restrição no cartão. Tente realizar a compra novamente com outro cartão ou meio de pagamento.', 'tarjeta con restricción'],
+  ['Fraud attempt detected.', 'intento de fraude detectado'],
+  ['Purchase refused due to 3DS validation', 'no pasó la verificación 3DS del banco'],
+]);
 
-  await paymentRepository.fail(pago.id, {
-    errorCode: 'HOTMART_CANCELADA',
-    rawResponse: crudoParaGuardar(aviso),
+async function cancelar(aviso) {
+  const compra = aviso.data?.purchase;
+  const sck = compra?.origin?.sck;
+  const pago = sck ? await paymentRepository.findByOrderId(hotmartProvider.code, sck) : null;
+  if (pago && !SE_PUEDE_ENTREGAR.has(pago.status)) return { resultado: 'ignorado' };
+
+  if (pago?.status === 'FAILED') {
+    let transaccionAnterior;
+    try {
+      transaccionAnterior = JSON.parse(pago.rawResponse)?.data?.purchase?.transaction;
+    } catch {
+      // Las filas antiguas pueden no tener un JSON válido.
+    }
+    if (compra?.transaction === transaccionAnterior) return { resultado: 'ignorado' };
+  }
+
+  if (pago?.status === 'PENDING') {
+    await paymentRepository.fail(pago.id, {
+      errorCode: 'HOTMART_CANCELADA',
+      rawResponse: crudoParaGuardar(aviso),
+    });
+  }
+
+  const motivo = compra?.payment?.refusal_reason;
+  const motivoTraducido = MOTIVOS_RECHAZO.get(motivo) ??
+    (typeof motivo === 'string' && motivo ? motivo.slice(0, 200) : 'sin motivo indicado');
+  const precio = compra?.price;
+  const importe = [precio?.value, precio?.currency_value].filter((valor) => valor != null).join(' ');
+  avisarAlProgramador({
+    titulo: 'Hotmart: pago rechazado',
+    mensaje: `${pago?.plan?.name || aviso.data?.product?.name || 'plan no indicado'} · ${importe || 'importe no indicado'} · ${motivoTraducido}`,
+    etiquetas: ['warning'],
+    ...(env.APP_URL ? { enlace: `${env.APP_URL}/admin/accesos` } : {}),
   });
-  return { resultado: 'cancelado', paymentId: pago.id };
+  return pago?.status === 'PENDING'
+    ? { resultado: 'cancelado', paymentId: pago.id }
+    : { resultado: 'ignorado' };
 }
 
 /**

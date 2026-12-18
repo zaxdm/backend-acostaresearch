@@ -36,11 +36,18 @@ require.cache[ruta] = {
 };
 
 const { construirServidor } = require('../src/modules/mcp/mcp.tools');
+const { guiasDe } = require('../src/modules/mcp/mcp.guias');
 
-construirServidor({ productCode: 'METODO_DE_TESIS_HUMANIZADOR' });
+const servidor = construirServidor({ productCode: 'METODO_DE_TESIS_HUMANIZADOR' });
 
 /** La descripción tal y como sale en `tools/list`. */
 const descripcion = (nombre) => registradas.get(nombre).description;
+
+/**
+ * La descripción y, detrás, la guía de uso, que llega con la primera respuesta
+ * (ver `mcp.guias`). Para lo que el 17-dic-2026 pasó de la descripción a la guía.
+ */
+const descripcionYGuia = (nombre) => `${descripcion(nombre)}\n\n${guiasDe(servidor).get(nombre) ?? ''}`;
 
 /** El JSON Schema de verdad: `fromJsonSchema` lo esconde tras un envoltorio. */
 const esquema = (nombre) =>
@@ -183,11 +190,11 @@ test('trabajar_en_r: Claude corre R, pregunta antes y cuida los datos', () => {
   assert.match(d, /PREGÚNTALE/);
   assert.match(d, /SUS DATOS SON PERSONALES/);
   assert.match(d, /enlace para que los suba/);
-  assert.match(d, /guardar_analisis/, 'las cifras se siguen guardando como siempre');
+  assert.match(descripcionYGuia('trabajar_en_r'), /guardar_analisis/, 'las cifras se siguen guardando como siempre');
 });
 
 test('trabajar_en_r dice qué paquetes hay y cuáles no', () => {
-  const d = descripcion('trabajar_en_r');
+  const d = descripcionYGuia('trabajar_en_r');
   for (const paquete of [
     'tidyverse',
     'psych',
@@ -212,11 +219,12 @@ test('trabajar_en_r dice qué paquetes hay y cuáles no', () => {
 
 test('trabajar_en_r arma el informe en Word con la estructura como ejemplo, no como molde', () => {
   const d = descripcion('trabajar_en_r');
+  const g = descripcionYGuia('trabajar_en_r');
   assert.match(d, /INFORME EN WORD/);
-  assert.match(d, /es un ejemplo: adáptala a su diseño/);
-  assert.match(d, /\*\*Tabla 1\*\*/);
-  assert.match(d, /!\[\]\(figura1\.png\)/);
-  assert.match(d, /CADA CIFRA SALE DE LA CONSOLA/);
+  assert.match(g, /es un ejemplo: adáptala a su diseño/);
+  assert.match(g, /\*\*Tabla 1\*\*/);
+  assert.match(g, /!\[\]\(figura1\.png\)/);
+  assert.match(g, /CADA CIFRA SALE DE LA CONSOLA/);
 
   const informe = esquema('trabajar_en_r').properties.informe;
   assert.deepEqual(informe.required, ['texto']);
@@ -228,7 +236,7 @@ test('trabajar_en_r arma el informe en Word con la estructura como ejemplo, no c
 test('trabajar_en_r no obliga a mandar nada: sin argumentos da el estado', () => {
   const e = esquema('trabajar_en_r');
   assert.equal(e.required, undefined);
-  assert.deepEqual(Object.keys(e.properties).sort(), ['codigo', 'descargar', 'informe', 'reiniciar', 'spss', 'subir']);
+  assert.deepEqual(Object.keys(e.properties).sort(), ['codigo', 'descargar', 'guia', 'informe', 'reiniciar', 'spss', 'subir']);
   assert.equal(e.additionalProperties, false);
 });
 
@@ -245,13 +253,15 @@ test('ya no se manda al tesista a la página de análisis', () => {
 
 test('ver_mi_documento marca el orden: norma, leer, buscar, resumen, guardar, enlace', () => {
   const d = descripcion('ver_mi_documento');
+  const g = descripcionYGuia('ver_mi_documento');
   assert.match(d, /cita mi documento/);
-  assert.match(d, /guardar_avance/);
-  for (const herramienta of ['mis_fuentes', 'buscar_fuentes', 'buscar_en_la_literatura', 'anadir_a_mis_fuentes', 'citar_mi_documento', 'enlace_del_word']) {
-    assert.match(d, new RegExp(herramienta), herramienta);
+  assert.match(g, /guardar_avance/);
+  for (const herramienta of ['mis_fuentes', 'buscar_fuentes', 'buscar_en_la_literatura', 'anadir_a_mis_fuentes', 'citar_mi_documento']) {
+    assert.match(g, new RegExp(herramienta), herramienta);
   }
-  assert.match(d, /ANTES DE GUARDAR NADA/);
-  assert.match(d, /NUNCA inventes/);
+  assert.match(d, /enlace_del_word/, 'enlace_del_word');
+  assert.match(g, /ANTES DE GUARDAR NADA/);
+  assert.match(g, /NUNCA inventes/);
 });
 
 test('citar_mi_documento exige copiar el texto tal cual y el visto bueno', () => {
@@ -402,7 +412,7 @@ test('formato_de_la_universidad: Claude lo pregunta una vez y da el enlace, no l
   assert.equal(e.required, undefined, 'sin argumentos da el estado y el enlace');
   // `universidad`, `grado` y `formatoBiblioteca`: la biblioteca de formatos (28-oct).
   assert.deepEqual(Object.keys(e.properties).sort(), [
-    'ajustes', 'formatoBiblioteca', 'grado', 'quitar', 'universidad', 'usarNuestraPortada',
+    'ajustes', 'formatoBiblioteca', 'grado', 'guia', 'quitar', 'universidad', 'usarNuestraPortada',
   ]);
 });
 
@@ -411,7 +421,7 @@ test('formato_de_la_universidad: Claude lo pregunta una vez y da el enlace, no l
  * suyo antes de pedirle que lo suba.
  */
 test('formato_de_la_universidad: en tesis busca primero en la biblioteca por su universidad', () => {
-  const d = descripcion('formato_de_la_universidad');
+  const d = descripcionYGuia('formato_de_la_universidad');
   assert.match(d, /LA BIBLIOTECA/);
   assert.match(d, /llama con "universidad"/);
   assert.match(d, /PREGÚNTASELO primero/);
@@ -425,7 +435,7 @@ test('formato_de_la_universidad: en tesis busca primero en la biblioteca por su 
  * llegaba nunca al Word del tesista.
  */
 test('formato_de_la_universidad: las indicaciones del chat van en "ajustes", no en un .docx armado ahí', () => {
-  const d = descripcion('formato_de_la_universidad');
+  const d = descripcionYGuia('formato_de_la_universidad');
   assert.match(d, /AJUSTAR el formato con indicaciones/);
   assert.match(d, /llama con "ajustes"/);
   assert.match(d, /NO le armes un \.docx ni una plantilla en el chat/);
@@ -475,7 +485,7 @@ test('guardar_capitulo explica las figuras y ya no prohíbe su marca entre corch
  */
 test('ninguna herramienta manda al perfil a descargar o a subir el documento', () => {
   for (const nombre of ['enlace_del_word', 'ver_mi_documento', 'subir_mi_documento', 'humanizar_mi_documento', 'guardar_capitulo', 'ver_capitulo']) {
-    const d = descripcion(nombre);
+    const d = descripcionYGuia(nombre);
     assert.ok(
       !/(desde|en) su perfil(?!( de la web)? no hay)/i.test(d),
       `«${nombre}» sigue mandando al perfil: allí no hay descarga ni subida`,

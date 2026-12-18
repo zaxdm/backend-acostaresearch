@@ -106,8 +106,9 @@ test('la tesis sigue con las suyas y sin el material del curso', () => {
   assert.ok(tesis.has('revisar_la_tesis'));
   assert.ok(!tesis.has('material_del_curso'));
   assert.match(instrucciones, /TESISTA/);
-  // Sin «seccion» en sus esquemas: es solo del docente.
-  assert.equal(esquema(tesis.get('guardar_capitulo')).properties.seccion, undefined);
+  // Desde el 17-dic-2026 la tesis también guarda un apartado suelto con «seccion»
+  // (ver `mcp.recordatorio`); leerlo por secciones sigue siendo solo del docente.
+  assert.ok(esquema(tesis.get('guardar_capitulo')).properties.seccion);
   assert.equal(esquema(tesis.get('ver_capitulo')).properties.seccion, undefined);
 });
 

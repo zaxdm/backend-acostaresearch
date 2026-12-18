@@ -746,6 +746,19 @@ const GUARDAR_CAPITULO = {
         'Úsalo para las partes segunda y siguientes de un capítulo largo. ' +
         'Si el tesista corrigió el capítulo entero, mándalo completo SIN esta marca.',
     },
+    seccion: {
+      type: 'string',
+      description:
+        'Para CORREGIR un apartado ya guardado sin reenviar el capítulo: el principio de su ' +
+        'subtítulo «## …» tal como está guardado («2.2. Bases teóricas»). El texto es ese apartado ' +
+        'entero, empezando por su «## …», y sustituye solo a ese: los demás no se tocan.',
+    },
+    despuesDe: {
+      type: 'string',
+      description:
+        'Para METER un apartado nuevo en su sitio y no al final: el principio del subtítulo ' +
+        '«## …» del que va delante. El texto empieza por su «## …». No va con «seccion».',
+    },
   },
   required: ['capitulo', 'texto'],
   additionalProperties: false,
@@ -1030,6 +1043,7 @@ const ESQUEMA_TRABAJAR_EN_R = fromJsonSchema({
       required: ['texto'],
       additionalProperties: false,
     },
+    guia: { type: 'boolean', description: 'true: devuelve solo cómo se usa esta herramienta, sin hacer nada más.' },
   },
   additionalProperties: false,
 });

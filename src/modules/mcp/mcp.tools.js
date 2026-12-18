@@ -27,6 +27,9 @@ const subidaMaterial = require('../projects/project.subida-material');
 const subidaDocumento = require('../projects/project.subida-documento');
 const { enlaceClic } = require('../../shared/utils/enlaceClic');
 const enlaceCorto = require('../enlaces/enlaceCorto.service');
+const recordatorio = require('./mcp.recordatorio');
+const { conGuias, CIERRE_DE_LA_DESCRIPCION } = require('./mcp.guias');
+const { conMedida } = require('./mcp.medida');
 
 /**
  * Lo que dura un enlace del conector cuando quien lo pide no dice otra cosa.
@@ -569,11 +572,27 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
     { name: NOMBRE_SERVIDOR, version: VERSION_SERVIDOR },
     { instructions: esDocente ? INSTRUCCIONES_DEL_SERVIDOR_DOCENTE : INSTRUCCIONES_DEL_SERVIDOR },
   );
+  // Los envoltorios de `registerTool`: el primero que se pone queda por fuera al
+  // llamar. Medida → guía → recordatorio → handler: así la medida ve lo que de
+  // verdad sale (guía incluida) y "guia": true no llega al recordatorio ni al
+  // handler. Por qué cada uno, en `mcp.medida` y `mcp.guias`.
+  conMedida(server, { licencia, cliente });
   if (esDocente) {
     // El servidor es de esta licencia y de esta llamada: el filtro no alcanza a nadie más.
     const registrar = server.registerTool.bind(server);
     server.registerTool = (nombre, ...resto) =>
       HERRAMIENTAS_DOCENTE.has(nombre) ? registrar(nombre, ...resto) : undefined;
+  }
+  conGuias(server, licencia);
+
+  // El recordatorio de guardar va en la respuesta de todas las herramientas, en
+  // un solo sitio y sin tocar ninguna. Por qué, en `mcp.recordatorio`.
+  {
+    const registrar = server.registerTool.bind(server);
+    server.registerTool = (nombre, config, manejador) =>
+      registrar(nombre, config, async (...argumentos) =>
+        recordatorio.conRecordatorio(nombre, await manejador(...argumentos), licencia),
+      );
   }
 
   /**
@@ -1352,8 +1371,13 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
       description:
         'Guarda el texto de un capítulo en el servidor, para que el tesista se lo pueda ' +
         `descargar en Word con todos los demás, en orden${esRevision(licencia.productCode) ? '' : ' y con su portada'}. ` +
-        'GUÁRDALO EN CUANTO el tesista dé por bueno lo redactado, sin que te lo pida: no ' +
-        'sabe que esto existe, y lo que no se guarde aquí lo tendrá que copiar y pegar él. ' +
+        'GUÁRDALO CADA VEZ QUE LE ENSEÑES UN APARTADO NUEVO O CORREGIDO, antes de pasar al ' +
+        'siguiente, sin esperar a que dé por bueno el capítulo entero y sin que te lo pida: no ' +
+        'sabe que esto existe, y lo que no se guarde aquí se pierde si la conversación se llena. ' +
+        'Un apartado nuevo va con "anadir" (o con "despuesDe" si va en medio); uno corregido, solo ' +
+        'él con "seccion": así no hace falta reenviar el capítulo ni se borra lo demás. Si el ' +
+        'tesista dice que va a abrir otro chat o que la conversación se llenó, guarda antes todo ' +
+        'lo que falte. ' +
         'Manda el texto limpio, sin comentarios tuyos.',
       inputSchema:
         perfil.tipo === 'informe'
@@ -4138,6 +4162,40 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         '· spss: ejecuta sintaxis de SPSS de verdad, en PSPP (ver SPSS).\n' +
         '· reiniciar: borra los objetos y vuelve a leer sus datos.\n' +
         '· informe: arma el informe en Word del análisis y da el enlace (ver INFORME EN WORD).\n\n' +
+        'ANTES DE CORRER PRUEBAS, PREGÚNTALE lo que no sepas —sus variables y dimensiones, qué ' +
+        'ítems forman cada una, si su hipótesis es de relación o de diferencia—, y mira antes ' +
+        '"mi_proyecto" o "ver_capitulo": la metodología puede estar ya acordada. Ve por pasos ' +
+        '(confiabilidad, puntajes, normalidad y la prueba que toque) y explícale cada resultado ' +
+        'en una o dos frases, sin jerga.\n\n' +
+        'SUS DATOS SON PERSONALES: no imprimas la matriz ni filas enteras. Si necesitas ver ' +
+        'valores para encontrar un error, head() de pocas filas y solo de las columnas necesarias.\n\n' +
+        'MAPEO BIBLIOMÉTRICO: si pide un mapeo o análisis bibliométrico y "listar_capitulos" trae ' +
+        'la herramienta o la fase de mapeo bibliométrico, ÁBRELA PRIMERO con "redactar" y sigue sus ' +
+        'pasos: es el método, y sabe dónde va cada cosa en su documento.\n\n' +
+        CIERRE_DE_LA_DESCRIPCION,
+      guia:
+        'Una sesión de R de verdad para el análisis del tesista, que manejas TÚ: él no escribe ' +
+        'código ni instala nada. Es la sesión de su proyecto y conserva los objetos entre llamadas.\n\n' +
+        'CÓMO SE USA\n' +
+        '· Sin argumentos: qué hay en la sesión —las columnas de sus datos, los objetos, los ' +
+        'archivos—. Si todavía no subió sus datos, devuelve un enlace para que los suba desde su ' +
+        'navegador: dáselo como enlace que se pulsa, sin escribir la dirección.\n' +
+        '· codigo: ejecuta R y devuelve la consola, los gráficos como imagen y cómo se lee cada ' +
+        'prueba. Ya existen `datos` (su matriz) y estas funciones: alfa_de_cronbach(items), ' +
+        'puntaje(datos, columnas), normalidad(x), descriptivos(datos), frecuencias(x) y ' +
+        'escribir_csv(tabla, "archivo.csv"). Si lo que subió es un exporte bibliográfico, ver ' +
+        'MAPEO BIBLIOMÉTRICO.\n' +
+        '· descargar: un enlace para que baje un archivo que creó el análisis.\n' +
+        '· subir: un enlace para subir otro archivo cuando ya hay datos (su matriz corregida o un ' +
+        'exporte bibliográfico); reemplaza lo que hay en la sesión.\n' +
+        '· SI SUS DATOS ESTÁN EN MUCHOS PDF (un informe por caso: laboratorio, equipo, análisis de ' +
+        'suelo o agua), el mismo enlace acepta la carpeta entera o los PDF a la vez y el servidor arma ' +
+        'la matriz con código: una fila por caso, juntando los informes de un mismo caso por el nombre ' +
+        'del archivo o por su carpeta, y sin los datos personales. NUNCA le pidas que la pase a mano ni ' +
+        'que te pegue los PDF para transcribirlos tú. Al volver, la sesión dice cómo se armó y qué revisar.\n' +
+        '· spss: ejecuta sintaxis de SPSS de verdad, en PSPP (ver SPSS).\n' +
+        '· reiniciar: borra los objetos y vuelve a leer sus datos.\n' +
+        '· informe: arma el informe en Word del análisis y da el enlace (ver INFORME EN WORD).\n\n' +
         'SPSS: si el tesista quiere su análisis «en SPSS», o su asesor lo exige, usa spss en vez de ' +
         'codigo. Lo ejecuta PSPP, el programa libre de GNU que corre la misma sintaxis que IBM SPSS y ' +
         'lee y escribe .sav. Los datos de la sesión ya están abiertos, incluido lo que hayas creado en ' +
@@ -4593,6 +4651,28 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         'trabaja en bloques de hasta 10 párrafos según el modo elegido (revisar cada bloque, solo el primero ' +
         'o guardar seguido y revisar al final) y guarda con ' +
         '"humanizar_mi_documento". ' +
+        CIERRE_DE_LA_DESCRIPCION,
+      guia:
+        `Lee el Word que el tesista SUBIÓ con el enlace de "subir_mi_documento": ${SU_OBRA} ya ` +
+        'escrita por su cuenta, para ponerle las citas o para humanizarla. Devuelve los párrafos ' +
+        'numerados (¶12) por tandas. ÚSALA cuando diga «cita mi documento», «ponle las ' +
+        'referencias», «humaniza mi documento», «ya subí mi tesis», o cuando "mi_proyecto" diga ' +
+        'que hay un documento subido. ' +
+        'NO ES EL DOCUMENTO DEL MÉTODO: lo escrito con vosotros y guardado con "guardar_capitulo" ' +
+        'se lee con "ver_capitulo" ("texto": true), se humaniza reescribiéndolo y se vuelve a ' +
+        'guardar con "guardar_capitulo", y el Word se lo das con "enlace_del_word". Para eso NO ' +
+        'hace falta que descargue ni suba nada, y en su perfil de la web no hay ninguna descarga ' +
+        'ni ningún recuadro para subirlo. ' +
+        COMPLETAR_EN_LAS_FASES +
+        'Es SU Word en el servidor: NO le pidas que te lo adjunte en el chat ni lo edites tú con ' +
+        'python-docx, que le mueve el formato. ' +
+        'ANTES DE CITAR O HUMANIZAR, PREGÚNTALE si trabajas con el documento que ya está en el ' +
+        'servidor (dile cuál y de qué fecha) o si quiere subir uno nuevo; si es nuevo, o no hay ' +
+        'ninguno, dale el enlace de "subir_mi_documento" y espera a que diga que lo subió. ' +
+        'PARA HUMANIZARLO no lo leas entero: usa "ver_lo_marcado" ("rojo" si lo resaltó, "todo" si no), ' +
+        'trabaja en bloques de hasta 10 párrafos según el modo elegido (revisar cada bloque, solo el primero ' +
+        'o guardar seguido y revisar al final) y guarda con ' +
+        '"humanizar_mi_documento". ' +
         'CÓMO SE CITA, EN ORDEN: ' +
         '1) Si la norma no está elegida, PREGÚNTASELA y guárdala con "guardar_avance" ' +
         '(estiloCitas); las de notas al pie no sirven para un documento subido. ' +
@@ -4608,6 +4688,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
         '6) Dale el enlace con "enlace_del_word". ' +
         'NUNCA inventes una fuente: lo que no tenga respaldo va [FALTA FUENTE]. ' +
         'Si el tesista resaltó en rojo lo que hay que humanizar, usa "ver_lo_marcado" con "reporte": "rojo".',
+      guiaApertura: (args) => args.desde === undefined,
       inputSchema: fromJsonSchema({
         type: 'object',
         properties: {
@@ -4624,6 +4705,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
               'true para humanizar: lo resaltado en rojo o, si no hay, toda la prosa aún sin humanizar, con ' +
               'las reglas. La tanda siguiente se pide volviendo a llamar igual, sin "desde".',
           },
+          guia: { type: 'boolean', description: 'true: devuelve solo cómo se usa esta herramienta, sin hacer nada más.' },
         },
         additionalProperties: false,
       }),
@@ -5094,6 +5176,51 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
     'llama con "formatoBiblioteca" y el id elegido. Si no está en la biblioteca, dale el enlace para ' +
     'subir el suyo.';
 
+  // Qué es y cuándo usarla, según el perfil: va en la descripción y en la guía.
+  const QUE_ES_EL_FORMATO =
+    perfil.tipo === 'informe'
+      ? 'La plantilla de Word para el informe —la que dio su docente o su instituto, o la ' +
+        'plantilla de informes de la empresa—, que el Word del servidor aplica solo: títulos, ' +
+        'fuentes, márgenes, encabezado, pie de página y la portada llenada con sus datos (curso, ' +
+        'docente e integrantes; o empresa, destinatario, quién lo prepara y periodo, si la ' +
+        'plantilla los pide). ' +
+        'PREGÚNTALE UNA VEZ, al armar el esquema o antes de darle su Word, si le dieron una ' +
+        'plantilla o un formato. ÚSALA también cuando diga «tengo la plantilla del curso», ' +
+        '«mi profe nos dio un formato» o «la empresa tiene su formato de informes». ' +
+        'Sin argumentos dice si ya hay uno puesto y da un ENLACE para subirlo o cambiarlo: dáselo ' +
+        'como enlace que se pulsa, sin escribir la dirección, y dile que vuelva cuando lo haya subido; entonces llámala otra vez para ' +
+        'confirmar qué se tomó. ' +
+        'OJO, no la confundas con "material_del_curso": aquí va la plantilla DE FORMATO, y allí la ' +
+        'consigna, la rúbrica o el índice que se leen. ' +
+        'NO le pidas que te pegue ni te adjunte el formato en el chat, no lo copies tú a mano y no ' +
+        'le armes un Word con ese formato: lo aplica el servidor. Si no tiene formato, no insistas.'
+      : perfil.tipo === 'articulo'
+        ? 'La plantilla o el formato de Word del ARTÍCULO —la plantilla de la revista a la que lo ' +
+          'envía (template, guía de autores en Word) o el formato que le pidió su universidad—, que ' +
+          'el Word del servidor aplica solo: títulos, fuentes, márgenes, encabezado y pie de página. ' +
+          'ÚSALA SIEMPRE que diga «quiero subir el formato de mi artículo», «tengo la plantilla de la ' +
+          'revista», «la revista tiene template» o «quiero que salga con el formato de la revista»: ' +
+          'la subida es por el enlace de esta herramienta, NO adjuntando el archivo en el chat. ' +
+          'PREGÚNTALE UNA VEZ, al elegir revista o antes de darle su Word, si la revista tiene ' +
+          'plantilla. ' +
+          'Sin argumentos dice si ya hay uno puesto y da un ENLACE para subirlo o cambiarlo: dáselo ' +
+          'como enlace que se pulsa, sin escribir la dirección, y dile que vuelva cuando lo haya ' +
+          'subido; entonces llámala otra vez para confirmar qué se tomó. ' +
+          'NO le pidas que te pegue ni te adjunte el formato en el chat, no lo copies tú a mano y no ' +
+          'le armes un Word con ese formato: lo aplica el servidor. Si no tiene formato, no insistas.'
+        : `El formato de tesis que exige su universidad —la plantilla o el documento de formato que ` +
+        'da su facultad—, que el Word del servidor aplica solo: títulos, fuentes, márgenes, ' +
+        'encabezado, pie de página y la portada llenada con sus datos. ' +
+        'PREGÚNTALE UNA VEZ, al empezar a trabajar sus capítulos o antes de darle su Word, si su ' +
+        'universidad o facultad le dio un formato o plantilla. ÚSALA también cuando diga «tengo ' +
+        'mi formato», «mi universidad tiene plantilla» o «quiero que salga con el formato de mi ' +
+        'facultad». ' +
+        'Sin argumentos dice si ya hay uno puesto y da un ENLACE para subirlo o cambiarlo: dáselo ' +
+        'como enlace que se pulsa, sin escribir la dirección, y dile que vuelva cuando lo haya subido; entonces llámala otra vez para ' +
+        'confirmar qué se tomó. ' +
+        'NO le pidas que te pegue ni te adjunte el formato en el chat, no lo copies tú a mano y no ' +
+        'le armes un Word con ese formato: lo aplica el servidor. Si no tiene formato, no insistas.';
+
   server.registerTool(
     'formato_de_la_universidad',
     {
@@ -5103,49 +5230,9 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
           : perfil.tipo === 'articulo'
             ? 'La plantilla de la revista para el Word del artículo'
             : 'El formato de su universidad para el Word',
-      description:
-        (perfil.tipo === 'informe'
-          ? 'La plantilla de Word para el informe —la que dio su docente o su instituto, o la ' +
-            'plantilla de informes de la empresa—, que el Word del servidor aplica solo: títulos, ' +
-            'fuentes, márgenes, encabezado, pie de página y la portada llenada con sus datos (curso, ' +
-            'docente e integrantes; o empresa, destinatario, quién lo prepara y periodo, si la ' +
-            'plantilla los pide). ' +
-            'PREGÚNTALE UNA VEZ, al armar el esquema o antes de darle su Word, si le dieron una ' +
-            'plantilla o un formato. ÚSALA también cuando diga «tengo la plantilla del curso», ' +
-            '«mi profe nos dio un formato» o «la empresa tiene su formato de informes». ' +
-            'Sin argumentos dice si ya hay uno puesto y da un ENLACE para subirlo o cambiarlo: dáselo ' +
-            'como enlace que se pulsa, sin escribir la dirección, y dile que vuelva cuando lo haya subido; entonces llámala otra vez para ' +
-            'confirmar qué se tomó. ' +
-            'OJO, no la confundas con "material_del_curso": aquí va la plantilla DE FORMATO, y allí la ' +
-            'consigna, la rúbrica o el índice que se leen. ' +
-            'NO le pidas que te pegue ni te adjunte el formato en el chat, no lo copies tú a mano y no ' +
-            'le armes un Word con ese formato: lo aplica el servidor. Si no tiene formato, no insistas.'
-          : perfil.tipo === 'articulo'
-            ? 'La plantilla o el formato de Word del ARTÍCULO —la plantilla de la revista a la que lo ' +
-              'envía (template, guía de autores en Word) o el formato que le pidió su universidad—, que ' +
-              'el Word del servidor aplica solo: títulos, fuentes, márgenes, encabezado y pie de página. ' +
-              'ÚSALA SIEMPRE que diga «quiero subir el formato de mi artículo», «tengo la plantilla de la ' +
-              'revista», «la revista tiene template» o «quiero que salga con el formato de la revista»: ' +
-              'la subida es por el enlace de esta herramienta, NO adjuntando el archivo en el chat. ' +
-              'PREGÚNTALE UNA VEZ, al elegir revista o antes de darle su Word, si la revista tiene ' +
-              'plantilla. ' +
-              'Sin argumentos dice si ya hay uno puesto y da un ENLACE para subirlo o cambiarlo: dáselo ' +
-              'como enlace que se pulsa, sin escribir la dirección, y dile que vuelva cuando lo haya ' +
-              'subido; entonces llámala otra vez para confirmar qué se tomó. ' +
-              'NO le pidas que te pegue ni te adjunte el formato en el chat, no lo copies tú a mano y no ' +
-              'le armes un Word con ese formato: lo aplica el servidor. Si no tiene formato, no insistas.'
-            : `El formato de tesis que exige su universidad —la plantilla o el documento de formato que ` +
-            'da su facultad—, que el Word del servidor aplica solo: títulos, fuentes, márgenes, ' +
-            'encabezado, pie de página y la portada llenada con sus datos. ' +
-            'PREGÚNTALE UNA VEZ, al empezar a trabajar sus capítulos o antes de darle su Word, si su ' +
-            'universidad o facultad le dio un formato o plantilla. ÚSALA también cuando diga «tengo ' +
-            'mi formato», «mi universidad tiene plantilla» o «quiero que salga con el formato de mi ' +
-            'facultad». ' +
-            'Sin argumentos dice si ya hay uno puesto y da un ENLACE para subirlo o cambiarlo: dáselo ' +
-            'como enlace que se pulsa, sin escribir la dirección, y dile que vuelva cuando lo haya subido; entonces llámala otra vez para ' +
-            'confirmar qué se tomó. ' +
-            'NO le pidas que te pegue ni te adjunte el formato en el chat, no lo copies tú a mano y no ' +
-            'le armes un Word con ese formato: lo aplica el servidor. Si no tiene formato, no insistas.') +
+      description: QUE_ES_EL_FORMATO + CAMBIAR_O_QUITAR + ' ' + CIERRE_DE_LA_DESCRIPCION,
+      guia:
+        QUE_ES_EL_FORMATO +
         CAMBIAR_O_QUITAR +
         AJUSTAR +
         (conBiblioteca ? BIBLIOTECA : ''),
@@ -5236,6 +5323,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
                 },
               }
             : {}),
+          guia: { type: 'boolean', description: 'true: devuelve solo cómo se usa esta herramienta, sin hacer nada más.' },
         },
         additionalProperties: false,
       }),
@@ -5563,6 +5651,20 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
           'tandas. ' +
           'ANTES DE CODIFICAR, lee sus objetivos y su metodología con "ver_capitulo" (si están ' +
           'guardados) para sacar de ahí las categorías y el enfoque; pregúntalos solo si no están. ' +
+          'NO inventes citas ni pongas en boca del entrevistado lo que no dijo. ' +
+          CIERRE_DE_LA_DESCRIPCION,
+        guia:
+          'Análisis cualitativo de entrevistas o grupos focales: subir las transcripciones, leerlas y ' +
+          'guardar su codificación (libro de códigos y citas). ÚSALA cuando el estudio sea cualitativo ' +
+          'o mixto y el usuario tenga transcripciones, o pida codificar, categorizar, hacer un análisis ' +
+          'temático o «hacerlo como en ATLAS.ti». ' +
+          'Sin argumentos lista las entrevistas subidas y da un ENLACE para subir más: dáselo como ' +
+          'enlace que se pulsa y dile que vuelva cuando las haya subido (Word, PDF con texto o .txt, una ' +
+          'entrevista por archivo). ' +
+          '"ver" (con "entrevista", p. ej. "E1", y "desde") devuelve sus párrafos numerados ¶n, por ' +
+          'tandas. ' +
+          'ANTES DE CODIFICAR, lee sus objetivos y su metodología con "ver_capitulo" (si están ' +
+          'guardados) para sacar de ahí las categorías y el enfoque; pregúntalos solo si no están. ' +
           'CÓMO SE CODIFICA: de UNA entrevista a la vez. Léela entera, propón al usuario los códigos ' +
           '(nombre, definición y categoría) y las citas de cada uno, y guarda con "codificar" SOLO cuando ' +
           'el usuario lo apruebe: nadie codifica a ciegas. Apunta a entre 5 y 12 códigos por entrevista y a no ' +
@@ -5707,6 +5809,7 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
                 'Con "capitulo": la norma de citas. PREGÚNTASELA si su proyecto no tiene una. Sin ella sale ' +
                 'la de su proyecto, o APA 7.',
             },
+            guia: { type: 'boolean', description: 'true: devuelve solo cómo se usa esta herramienta, sin hacer nada más.' },
           },
           additionalProperties: false,
         }),

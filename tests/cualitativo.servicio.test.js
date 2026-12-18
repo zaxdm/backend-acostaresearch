@@ -71,6 +71,7 @@ const servicio = require('../src/modules/cualitativo/cualitativo.service');
 const enlaces = require('../src/modules/cualitativo/cualitativo.enlaces');
 const subidaMaterial = require('../src/modules/projects/project.subida-material');
 const { construirServidor } = require('../src/modules/mcp/mcp.tools');
+const { llevaGuia } = require('../src/modules/mcp/mcp.guias');
 
 const txt = (lineas) => Buffer.from(lineas.join('\n'), 'utf8');
 
@@ -94,7 +95,8 @@ function herramientas(productCode) {
 async function llamar(args, productCode = TESIS) {
   const { handler } = herramientas(productCode).get('analisis_cualitativo');
   const respuesta = await handler(args);
-  return respuesta.content[0].text;
+  // La primera llamada lleva delante la guía de la herramienta (ver `mcp.guias`).
+  return (llevaGuia(respuesta) ? respuesta.content[1] : respuesta.content[0]).text;
 }
 
 test('subir: numera E1, E2… y la lista no lleva el texto', async () => {

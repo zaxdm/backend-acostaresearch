@@ -89,6 +89,9 @@ const datosMercadoPagoSchema = z
       .optional(),
     celular: z.string().trim().regex(/^9\d{8}$/, 'Celular de Yape no válido.').optional(),
     orden: z.string().trim().regex(/^ORD[A-Z0-9]{6,60}$/).optional(),
+    // Identificador del dispositivo, para el antifraude de Mercado Pago. Va en
+    // una cabecera: solo estos caracteres. Si no sirve se ignora, no frena el pago.
+    dispositivo: z.string().regex(/^[A-Za-z0-9._:-]{8,600}$/).optional().catch(undefined),
   })
   .strict()
   .refine((d) => d.orden || d.medio === 'yape' || (d.metodo && d.tipo), 'Faltan datos de la tarjeta.');

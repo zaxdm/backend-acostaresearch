@@ -456,3 +456,40 @@ test('lo que manda el navegador para Mercado Pago se valida', () => {
   assert.equal(captureBodySchema.safeParse({ mercadopago: { medio: 'yape', token: TOKEN, celular: '12345' } }).success, false);
   assert.equal(captureBodySchema.safeParse({ mercadopago: { ...TARJETA, importe: 1 } }).success, false);
 });
+
+// ── Antifraude (18-dic-2026) ───────────────────────────────────────────────
+
+test('manda el dispositivo en la cabecera y qué se compra, para el antifraude', async () => {
+  const { orderId } = await abrirVentana();
+  respuestasFetch.push(cobroMp(orderId));
+  await cobrarVentana(orderId, { ...TARJETA, dispositivo: 'armor.abc123.def' });
+
+  const { opciones, cuerpo } = llamadas.fetch[0];
+  assert.equal(opciones.headers['X-meli-session-id'], 'armor.abc123.def');
+  assert.deepEqual(cuerpo.items, [{ title: 'Plan Básico', unit_price: '50.00', quantity: 1, external_code: 'BASICO' }]);
+  assert.equal(JSON.stringify(cuerpo).includes('armor'), false);
+});
+
+test('sin identificador del dispositivo se cobra igual, sin la cabecera', async () => {
+  const { orderId } = await abrirVentana();
+  respuestasFetch.push(cobroMp(orderId));
+  await cobrarVentana(orderId, TARJETA);
+  assert.equal('X-meli-session-id' in llamadas.fetch[0].opciones.headers, false);
+  assert.equal(llamadas.entregas.length, 1);
+});
+
+test('un dispositivo con caracteres raros se ignora y no frena el pago', () => {
+  const { captureBodySchema } = require('../src/modules/payments/payment.schema');
+  const r = captureBodySchema.safeParse({ mercadopago: { ...TARJETA, dispositivo: 'a\r\nX-Otra: 1' } });
+  assert.equal(r.success, true);
+  assert.equal(r.data.mercadopago.dispositivo, undefined);
+});
+
+test('un rechazo por seguridad o por importe no culpa al banco ni a Yape', async () => {
+  for (const [detalle, patron] of [['high_risk', /por seguridad/], ['invalid_transaction_amount', /importe/]]) {
+    const { orderId } = await abrirVentana();
+    const orden = cobroMp(orderId, { status: 'failed', detalle }).body;
+    respuestasFetch.push({ status: 402, body: { data: orden.data ?? orden } });
+    await assert.rejects(() => cobrarVentana(orderId, TARJETA), (e) => patron.test(e.message) && !/banco/.test(e.message));
+  }
+});

@@ -75,6 +75,9 @@ const RECHAZO_YAPE = 'Yape no aprobó el pago. Revisa tu saldo o tu límite diar
  * `status_detail` del pago). Lo que no está aquí recibe el mensaje general.
  */
 const MOTIVOS = [
+  // El antifraude de Mercado Pago, no el banco (18-dic-2026). Repetir enseguida lo empeora.
+  [/high_risk/, 'Mercado Pago no aprobó el pago por seguridad y no se te cobró nada. No lo repitas enseguida: paga con otro medio o escríbenos.'],
+  [/invalid_transaction_amount/, 'Mercado Pago no acepta este importe con ese medio y no se te cobró nada. Paga con otro medio.'],
   [/insufficient_amount/, 'Tu tarjeta o tu Yape no tiene saldo suficiente. Prueba con otro medio.'],
   [/security_code/, 'Revisa el código de seguridad (CVV) de tu tarjeta.'],
   [/bad_filled_date|expir/, 'Revisa la fecha de vencimiento de tu tarjeta.'],
@@ -101,12 +104,13 @@ class MercadoPagoError extends Error {
   }
 }
 
-async function llamar(ruta, { method = 'GET', body, idempotencia } = {}) {
+async function llamar(ruta, { method = 'GET', body, idempotencia, dispositivo } = {}) {
   const headers = {
     Authorization: `Bearer ${env.MERCADOPAGO_ACCESS_TOKEN}`,
     'Content-Type': 'application/json',
   };
   if (idempotencia) headers['X-Idempotency-Key'] = idempotencia;
+  if (dispositivo) headers['X-meli-session-id'] = dispositivo;
 
   const response = await fetch(`${API}${ruta}`, {
     method,
@@ -223,6 +227,16 @@ async function cobrarConToken(referencia, payment, datos) {
     external_reference: referencia,
     description: titulo,
     payer: comprador(payment, datos),
+    // Qué se compra y, en la cabecera, desde qué dispositivo: sin eso su
+    // antifraude rechazaba con `high_risk` (18-dic-2026).
+    items: [
+      {
+        title: titulo,
+        unit_price: importe,
+        quantity: 1,
+        ...(payment.plan?.code && { external_code: String(payment.plan.code).slice(0, 30) }),
+      },
+    ],
     transactions: {
       payments: [
         {
@@ -251,7 +265,12 @@ async function cobrarConToken(referencia, payment, datos) {
   // Un mismo token no puede cobrar dos veces: la clave depende de él. Un token
   // nuevo (otra tarjeta, otro intento) abre otra orden en Mercado Pago.
   const idempotencia = `${referencia}:${crypto.createHash('sha256').update(datos.token).digest('hex').slice(0, 24)}`;
-  const { ok, status, body } = await llamar('/v1/orders', { method: 'POST', body: cuerpo, idempotencia });
+  const { ok, status, body } = await llamar('/v1/orders', {
+    method: 'POST',
+    body: cuerpo,
+    idempotencia,
+    dispositivo: datos.dispositivo,
+  });
 
   // El rechazo llega como 402 con la orden dentro de `data`.
   const orden = body?.id ? body : body?.data?.id ? body.data : null;

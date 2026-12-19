@@ -1479,6 +1479,10 @@ function mensajeDePlantilla(cuantosEstilos, pagina, partes, cambios = []) {
   if (r.portadaSinMarcas) {
     mensaje +=
       ' No reconocimos los datos de su portada, así que tu Word sale con nuestra portada y sus estilos.';
+  } else if (!r.portada) {
+    mensaje +=
+      ' No encontramos dónde termina su portada, así que tu Word saldrá con la nuestra. ' +
+      'Si tu formato trae una, pon un salto de página (Ctrl + Enter) al final de la portada y vuelve a subirlo.';
   }
   return mensaje;
 }

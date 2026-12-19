@@ -166,6 +166,70 @@ test('un documento corto sin salto es la portada entera; uno largo, no', () => {
   assert.equal(larga.portadaCandidata, null);
 });
 
+test('sin saltos, Contenido sin estilo separa la portada de un documento largo y quita sus vacíos finales', () => {
+  const portada = '<w:p><w:r><w:t>{{TITULO}}</w:t></w:r></w:p>' + `<w:p>${imagen('rId9')}</w:p>`;
+  const partes = partesDePlantilla.extraer(plantillaDePrueba({
+    portada: portada + '<w:p/><w:p><w:r><w:t>   </w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t>Contenido</w:t></w:r></w:p>' + '<w:p/>'.repeat(70),
+  }));
+  assert.equal(partes.portada?.xml, portada, 'no lleva Contenido ni los vacíos; conserva el párrafo del logo');
+  assert.equal(partes.portada.rels.length, 1);
+});
+
+test('el último recurso reconoce solo rótulos completos, con tildes, mayúsculas y puntuación final', () => {
+  const portada = '<w:p><w:r><w:t>{{TITULO}}</w:t></w:r></w:p>';
+  for (const rotulo of [
+    'Contenido', 'ÍNDICE:', 'Índice general.', 'Tabla de contenido', 'Tabla de contenidos',
+    'Dedicatoria', 'Agradecimiento', 'Agradecimientos', 'Dedicatoria y agradecimiento',
+    'Dedicatoria y agradecimientos', 'Resumen', 'Abstract', 'Introducción', 'Presentación',
+    'CAPÍTULO I: EL PROBLEMA',
+  ]) {
+    const partes = partesDePlantilla.extraer(plantillaDePrueba({
+      portada: portada + `<w:p><w:r><w:t>${rotulo}</w:t></w:r></w:p>` + '<w:p/>'.repeat(70),
+    }));
+    assert.equal(partes.portada?.xml, portada, rotulo);
+  }
+});
+
+test('un estilo de título en español se resuelve por styles.xml solo como último recurso', () => {
+  const portada = '<w:p><w:r><w:t>{{TITULO}}</w:t></w:r></w:p>';
+  const buffer = plantillaDePrueba({
+    portada: portada + '<w:p><w:pPr><w:pStyle w:val="Ttulo1"/></w:pPr><w:r><w:t>El problema</w:t></w:r></w:p>' + '<w:p/>'.repeat(70),
+  });
+  const zip = new AdmZip(buffer);
+  assert.equal(partesDePlantilla.extraer(buffer).portada, null, 'no adivina por el identificador');
+  zip.addFile('word/styles.xml', Buffer.from(ESTILOS.replace(/Heading1/g, 'Ttulo1')));
+  assert.equal(partesDePlantilla.extraer(zip.toBuffer()).portada?.xml, portada);
+  zip.addFile('word/styles.xml', Buffer.from(ESTILOS.replace('w:styleId="Heading1"', '')));
+  assert.equal(partesDePlantilla.extraer(zip.toBuffer()).portada, null, 'un estilo sin id no convierte los párrafos sin estilo en títulos');
+});
+
+test('no corta por resumen dentro de una frase, por el primer texto ni por rótulos fuera de los primeros 60 elementos', () => {
+  for (const portada of [
+    '<w:p><w:r><w:t>{{TITULO}}: este resumen describe el trabajo de investigación.</w:t></w:r></w:p>' + '<w:p/>'.repeat(70),
+    '<w:p/><w:p><w:r><w:t>Resumen</w:t></w:r></w:p>' + '<w:p/>'.repeat(70),
+    '<w:p><w:r><w:t>{{TITULO}}</w:t></w:r></w:p>' + '<w:p/>'.repeat(59) + '<w:p><w:r><w:t>Contenido</w:t></w:r></w:p>',
+  ]) {
+    const partes = partesDePlantilla.extraer(plantillaDePrueba({ portada }));
+    assert.equal(partes.portada, null);
+    assert.equal(partes.portadaCandidata, null);
+  }
+});
+
+test('el último recurso conserva exactamente el recorte previo con salto, título inglés o documento corto', () => {
+  const portada = '<w:p><w:r><w:t>{{TITULO}}</w:t></w:r></w:p><w:p><w:r><w:t>Contenido</w:t></w:r></w:p><w:p/>';
+  const conSalto = partesDePlantilla.extraer(plantillaDePrueba({
+    portada: portada + '<w:p><w:r><w:br w:type="page"/></w:r></w:p>' + '<w:p/>'.repeat(70),
+  }));
+  assert.equal(conSalto.portada.xml, portada + '<w:p></w:p>');
+  const conTitulo = partesDePlantilla.extraer(plantillaDePrueba({
+    portada: portada + '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Introducción</w:t></w:r></w:p>' + '<w:p/>'.repeat(70),
+  }));
+  assert.equal(conTitulo.portada.xml, portada);
+  const corta = partesDePlantilla.extraer(plantillaDePrueba({ portada }));
+  assert.equal(corta.portada.xml, portada + '<w:p><w:r><w:t>TEXTO AJENO DE OTRA TESIS</w:t></w:r></w:p>');
+});
+
 test('una portada con algo que no es una imagen (un objeto incrustado) no se lleva a medias', () => {
   const partes = partesDePlantilla.extraer(
     plantillaDePrueba({

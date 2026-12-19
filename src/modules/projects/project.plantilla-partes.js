@@ -383,16 +383,47 @@ const TITULO_RE = /<w:pStyle w:val="(?:Heading\d|TOCHeading|TOC\d)"\/>/;
  */
 const MAXIMO_ELEMENTOS_SIN_SALTO = 60;
 
+/** Rótulos completos que pueden separar una portada sin salto del resto del documento. */
+const ROTULO_DE_SECCION_RE = /^(?:contenido|indice(?: general)?|tabla de contenidos?|dedicatoria(?: y agradecimientos?)?|agradecimientos?|resumen|abstract|introduccion|presentacion|capitulo\s+(?:[ivxlcdm]+|\d+)\b.*)$/;
+
 /**
  * La primera página: todo hasta el primer salto de página o de sección, o hasta
  * el primer título. Sin nada de eso, el documento entero si es corto; si no,
- * null.
+ * un rótulo claro entre los primeros elementos o null.
  */
-function recortarPortada(cuerpo) {
+function recortarPortada(cuerpo, estilos) {
   const hijos = hijosDelCuerpo(cuerpo);
   const pagina = recortarPagina(hijos, 0);
   if (pagina) return { trozos: pagina.trozos, segunda: segundaCaratula(hijos, pagina) };
-  return hijos.length > 0 && hijos.length <= MAXIMO_ELEMENTOS_SIN_SALTO ? { trozos: hijos, segunda: null } : null;
+  if (hijos.length > 0 && hijos.length <= MAXIMO_ELEMENTOS_SIN_SALTO) return { trozos: hijos, segunda: null };
+
+  // Solo donde antes no había recorte. Word en español usa ids como Ttulo1,
+  // pero el nombre interno del estilo sigue siendo «heading 1».
+  const titulos = new Set();
+  for (const m of String(estilos ?? '').matchAll(/<w:style\b([^>]*)>([\s\S]*?)<\/w:style>/g)) {
+    const a = atributos(m[1]);
+    if (a['w:styleId'] && a['w:type'] === 'paragraph' && /<w:name w:val="heading [1-9]"\s*\/>/i.test(m[2])) {
+      titulos.add(a['w:styleId']);
+    }
+  }
+  let conTexto = false;
+  for (let i = 0; i < Math.min(hijos.length, MAXIMO_ELEMENTOS_SIN_SALTO); i += 1) {
+    const hijo = hijos[i];
+    const texto = hijo.replace(/<[^>]+>/g, '').normalize('NFD').replace(/\p{M}/gu, '')
+      .toLowerCase().replace(/\s+/g, ' ').trim().replace(/[\p{P}\s]+$/gu, '');
+    const estilo = hijo.match(/<w:pPr>\s*<w:pStyle\b[^>]*w:val="([^"]+)"/)?.[1];
+    if (conTexto && /^<w:p[\s>/]/.test(hijo) && (ROTULO_DE_SECCION_RE.test(texto) || titulos.has(estilo))) {
+      const trozos = hijos.slice(0, i);
+      while (trozos.length) {
+        const ultimo = trozos[trozos.length - 1];
+        if (!/^<w:p[\s>/]/.test(ultimo) || ultimo.replace(/<[^>]+>/g, '').trim() || /<w:(?:drawing|pict|object|sectPr)\b/.test(ultimo)) break;
+        trozos.pop();
+      }
+      return { trozos, segunda: null };
+    }
+    if (texto) conTexto = true;
+  }
+  return null;
 }
 
 /**
@@ -577,7 +608,7 @@ function extraer(buffer) {
   const apertura = documento.match(/<w:body\b[^>]*>/);
   if (apertura && finDelCuerpo !== -1) {
     const cuerpo = documento.slice(apertura.index + apertura[0].length, finDelCuerpo);
-    const recorte = recortarPortada(cuerpo);
+    const recorte = recortarPortada(cuerpo, texto('word/styles.xml'));
 
     if (recorte) {
       const xml = sinComentarios(recorte.trozos.join(''));

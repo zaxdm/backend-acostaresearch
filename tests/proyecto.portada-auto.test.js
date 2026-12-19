@@ -149,6 +149,71 @@ test('si no se reconoce nada, la portada no se usa', async () => {
   assert.equal(partes.portadaSinMarcas, true);
 });
 
+test('una portada separada por vacíos y Contenido se prepara con reglas sin incluir el cuerpo', async () => {
+  const partes = await portadaAuto.prepararPortada(partesDePlantilla.extraer(docx(
+    CARATULA_UNFV + '<w:p/>'.repeat(6) + linea('Contenido') + linea('Texto del cuerpo').repeat(70),
+  )), { clasificar: sinGemini });
+  assert.deepEqual(partes.camposDePortada, ['titulo', 'autor', 'asesor', 'carrera', 'anio']);
+  assert.doesNotMatch(partes.portada.xml, /Contenido|Texto del cuerpo/);
+  assert.ok(partes.portada.xml.endsWith('</w:t></w:r></w:p>'), 'sin vacíos al final');
+});
+
+function simularGuardado(t) {
+  const repository = require('../src/modules/projects/project.repository');
+  const almacen = require('../src/modules/projects/project.storage');
+  t.mock.method(repository, 'productosConLicencia', async () => ['METODO_DE_TESIS_HUMANIZADOR', 'INFORME_PRUEBA01']);
+  t.mock.method(repository, 'buscar', async () => ({ id: 'p1' }));
+  t.mock.method(repository, 'asegurar', async () => ({ id: 'p1' }));
+  t.mock.method(repository, 'marcarPlantilla', async () => {});
+  for (const metodo of ['guardarPlantilla', 'guardarPagina', 'guardarPartes']) {
+    t.mock.method(almacen, metodo, async () => {});
+  }
+  const preparar = portadaAuto.prepararPortada;
+  t.mock.method(portadaAuto, 'prepararPortada', (partes, opciones) =>
+    preparar(partes, { ...opciones, clasificar: sinGemini }));
+  return require('../src/modules/projects/project.service');
+}
+
+for (const productCode of ['METODO_DE_TESIS_HUMANIZADOR', 'INFORME_PRUEBA01']) {
+  test(`al guardar sin rótulo ni portada se avisa y se indica cómo volver a subirla (${productCode})`, async (t) => {
+    const service = simularGuardado(t);
+    const buffer = docx(linea('Formato sin límite reconocible de portada') + linea('Texto largo sin rótulo').repeat(70));
+    const extraidas = partesDePlantilla.extraer(buffer);
+    assert.equal(extraidas.portada, null);
+    assert.equal(extraidas.portadaCandidata, null);
+    const r = await service.guardarPlantilla({ userId: 'u1', productCode, buffer });
+    assert.match(r.mensaje, /No encontramos dónde termina su portada/);
+    assert.match(r.mensaje, /tu Word saldrá con la nuestra/);
+    assert.match(r.mensaje, /salto de página \(Ctrl \+ Enter\) al final de la portada/);
+    assert.match(r.mensaje, /vuelve a subir/);
+  });
+}
+
+test('al guardar con portada no aparece el aviso y el caso sin marcas conserva su frase', async (t) => {
+  const service = simularGuardado(t);
+  const guardar = (cuerpo) => service.guardarPlantilla({
+    userId: 'u1', productCode: 'METODO_DE_TESIS_HUMANIZADOR', buffer: docx(cuerpo),
+  });
+  const conPortada = await guardar(linea('{{TITULO}}'));
+  assert.doesNotMatch(conPortada.mensaje, /No encontramos|Ctrl|No reconocimos/);
+  const sinMarcas = await guardar(linea('Documento sin datos reconocibles'));
+  assert.ok(sinMarcas.mensaje.endsWith(' No reconocimos los datos de su portada, así que tu Word sale con nuestra portada y sus estilos.'));
+  assert.doesNotMatch(sinMarcas.mensaje, /No encontramos|Ctrl/);
+});
+
+test('tomar el formato de su avance no devuelve el aviso destinado a subir una plantilla', async (t) => {
+  const service = simularGuardado(t);
+  const plantilla = require('../src/modules/projects/project.plantilla');
+  t.mock.method(plantilla, 'formatoPropio', () => ({ propio: true, cuerpo: { fuente: 'Arial', puntos: 12 } }));
+  const r = await service.formatoDesdeSuWord({
+    userId: 'u1', productCode: 'METODO_DE_TESIS_HUMANIZADOR',
+    buffer: docx(linea('Texto sin rótulo').repeat(70)), nombre: 'avance.docx',
+  });
+  assert.equal(r.tomado, true);
+  assert.equal(r.mensaje, undefined);
+  assert.doesNotMatch(service.mensajeDeFormatoDeSuWord(r), /No encontramos|Ctrl/);
+});
+
 // ── El Word ────────────────────────────────────────────────────────────────
 
 test('el Word sale con los datos del proyecto en la carátula UNFV', async () => {

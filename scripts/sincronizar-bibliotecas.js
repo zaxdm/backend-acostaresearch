@@ -110,8 +110,9 @@ async function recorrer(nombre, barrer, cuentasDe, sincronizar) {
       bien += 1;
     } catch (error) {
       // El servicio ya lo anotó en la fila de esa persona y lo registró en el
-      // log. Aquí solo se cuenta para el resumen de la tarea.
-      mal += 1;
+      // log. Aquí solo se cuenta para el resumen de la tarea. Lo que tiene que
+      // arreglar el comprador (borró su carpeta) no tumba la tarea: lo ve en su panel.
+      if (!error.porElUsuario) mal += 1;
       console.error(`  ${userId}: ${error.message}`);
     }
 

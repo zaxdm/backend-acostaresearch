@@ -199,7 +199,20 @@ async function correr(userId) {
   const token = await tokenVigente(cuenta);
   const prefijo = repositorio.prefijoDe(cuenta.profileId);
 
-  const idsDeLaCarpeta = await cliente.idsDeLaCarpeta(token, cuenta.folderId);
+  let idsDeLaCarpeta;
+  try {
+    idsDeLaCarpeta = await cliente.idsDeLaCarpeta(token, cuenta.folderId);
+  } catch (fallo) {
+    if (!fallo.carpetaBorrada) throw fallo;
+    // Se suelta la carpeta para que la pasada de cada noche no vuelva a
+    // tropezar con ella, y el panel le pide que elija otra.
+    await repositorio.elegirCarpeta(userId, { folderId: null, folderName: null });
+    const aviso = new ValidationError(
+      `La carpeta «${cuenta.folderName ?? 'que elegiste'}» ya no está en tu Mendeley. Elige otra en tu perfil.`,
+    );
+    aviso.porElUsuario = true;
+    throw aviso;
+  }
   const enLaCarpeta = idsDeLaCarpeta ? new Set(idsDeLaCarpeta) : null;
 
   const yaTiene = await propiasRepository.contar(userId);
@@ -264,7 +277,8 @@ async function sincronizar(userId) {
       : fallo.message;
 
     await repositorio.anotarFallo(userId, mensaje).catch(() => {});
-    logger.error({ err: fallo, userId }, 'Falló la sincronización de un Mendeley');
+    if (fallo.porElUsuario) logger.warn({ userId, motivo: mensaje }, 'Mendeley: la carpeta elegida ya no existe');
+    else logger.error({ err: fallo, userId }, 'Falló la sincronización de un Mendeley');
     throw fallo;
   } finally {
     try {

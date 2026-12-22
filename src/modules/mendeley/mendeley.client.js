@@ -91,7 +91,9 @@ async function pedir(token, rutaOUrl, { params = {}, tipo = TIPOS.documento } = 
 
   if (!res.ok) {
     const detalle = await res.text().catch(() => '');
-    throw new Error(`Mendeley respondió ${res.status}: ${detalle.slice(0, 200)}`);
+    const fallo = new Error(`Mendeley respondió ${res.status}: ${detalle.slice(0, 200)}`);
+    fallo.status = res.status;
+    throw fallo;
   }
 
   return {
@@ -159,11 +161,17 @@ async function carpetas(token) {
 /** Los ids que hay AHORA en la carpeta. `null` para la biblioteca entera. */
 async function idsDeLaCarpeta(token, folderId) {
   if (folderId === TODA_LA_BIBLIOTECA) return null;
-  const filas = await todas(token, `/folders/${encodeURIComponent(folderId)}/documents`, {
-    params: { limit: POR_PAGINA },
-    tipo: TIPOS.documento,
-  });
-  return filas.map((fila) => fila.id).filter(Boolean);
+  try {
+    const filas = await todas(token, `/folders/${encodeURIComponent(folderId)}/documents`, {
+      params: { limit: POR_PAGINA },
+      tipo: TIPOS.documento,
+    });
+    return filas.map((fila) => fila.id).filter(Boolean);
+  } catch (fallo) {
+    // La borró en Mendeley después de elegirla: no es un fallo del servidor.
+    if (fallo.status === 404) fallo.carpetaBorrada = true;
+    throw fallo;
+  }
 }
 
 /**

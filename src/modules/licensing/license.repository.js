@@ -498,8 +498,25 @@ const licenseRepository = {
 
   // ── Uso ──────────────────────────────────────────────────────────────────
 
-  /** Registra la llamada y actualiza los contadores de la licencia. */
-  recordUsage({
+  /**
+   * Registra la llamada y actualiza los contadores de la licencia.
+   *
+   * Dos herramientas que terminan a la vez tocan la misma fila de `license`, y
+   * Postgres a veces rechaza una con P2034 (choque de escritura, 22-dic-2026).
+   * La transacción entera no se aplicó, así que repetirla es seguro.
+   */
+  async recordUsage(datos) {
+    for (let intento = 1; ; intento += 1) {
+      try {
+        return await this.registrarUsoUnaVez(datos);
+      } catch (error) {
+        if (error?.code !== 'P2034' || intento >= 3) throw error;
+        await new Promise((listo) => setTimeout(listo, 50 * intento));
+      }
+    }
+  },
+
+  registrarUsoUnaVez({
     licenseId,
     tool,
     promptHash,

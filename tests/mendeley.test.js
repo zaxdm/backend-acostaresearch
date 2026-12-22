@@ -56,7 +56,9 @@ sustituir('../src/modules/mendeley/mendeley.repository', {
   guardarTokens: async (_userId, datos) => {
     base.tokens = datos;
   },
-  elegirCarpeta: async () => {},
+  elegirCarpeta: async (_userId, datos) => {
+    base.carpetaElegida = datos;
+  },
   guardarPasada: async () => {},
   anotarFallo: async (_userId, mensaje) => {
     base.fallo = mensaje;
@@ -374,6 +376,20 @@ test('si Mendeley rechaza el refresco, el panel dice que vuelva a conectar', asy
 
   await assert.rejects(servicio.sincronizar('U1'));
   assert.equal(base.fallo, 'Mendeley ya no acepta la conexión. Vuelve a conectar tu cuenta.');
+});
+
+test('si borró en Mendeley la carpeta elegida, se suelta y el panel le pide otra', async () => {
+  base.cuenta = cuentaViva({ folderId: 'carpeta-borrada', folderName: 'Tesis' });
+  base.fallo = null;
+  base.carpetaElegida = undefined;
+  red.responder = ({ url }) =>
+    url.includes('/folders/carpeta-borrada/documents')
+      ? respuesta(404, { message: 'Folder carpeta-borrada does not exist' })
+      : bibliotecaDeTres()({ url, opciones: {} });
+
+  await assert.rejects(servicio.sincronizar('U1'), (fallo) => fallo.porElUsuario === true);
+  assert.deepEqual(base.carpetaElegida, { folderId: null, folderName: null }, 'la pasada de cada noche ya no la busca');
+  assert.equal(base.fallo, 'La carpeta «Tesis» ya no está en tu Mendeley. Elige otra en tu perfil.');
 });
 
 test('dos pasadas a la vez no: la segunda se rechaza', async () => {

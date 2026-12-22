@@ -1,6 +1,6 @@
 'use strict';
 
-const { McpServer, fromJsonSchema } = require('@modelcontextprotocol/server');
+const { McpServer, fromJsonSchema: esquemaDelSdk } = require('@modelcontextprotocol/server');
 const env = require('../../config/env');
 const logger = require('../../config/logger');
 const skillService = require('../skills/skill.service');
@@ -129,6 +129,29 @@ function resumenCorto(texto, largo = 400) {
         'guardada, léelo entero con "mis_fuentes" y "detalle": true ANTES de citarla solo por el ' +
         'título o de decir que solo tienes el resumen recortado]'
     : t;
+}
+
+/**
+ * `fromJsonSchema` con memoria: el mismo esquema, el mismo objeto.
+ *
+ * El SDK compila cada esquema con UN ajv para todo el proceso, y ajv guarda lo
+ * compilado en una caché indexada por el objeto, que no se vacía nunca. Como
+ * `construirServidor` corre en cada petición, un `fromJsonSchema({...})` escrito
+ * dentro estrenaba objeto cada vez y la caché crecía sin fin: unos 70 MB por
+ * hora, hasta que el backend murió sin memoria el 21-dic-2026 tras dos días
+ * encendido. Indexado por el contenido, cada esquema distinto se compila una
+ * vez (los que cambian, cambian por el tipo de trabajo: son un puñado).
+ */
+const esquemasHechos = new Map();
+
+function fromJsonSchema(esquema) {
+  const clave = JSON.stringify(esquema);
+  let hecho = esquemasHechos.get(clave);
+  if (!hecho) {
+    hecho = esquemaDelSdk(esquema);
+    esquemasHechos.set(clave, hecho);
+  }
+  return hecho;
 }
 
 const SIN_ARGUMENTOS = fromJsonSchema({ type: 'object', properties: {}, additionalProperties: false });
@@ -1544,10 +1567,14 @@ function construirServidor(licencia, { cliente = 'otro' } = {}) {
             'buscarla.',
         );
       } catch (error) {
-        logger.error(
-          { err: error, licenseId: licencia.id },
-          'No se pudo guardar el texto del capítulo',
-        );
+        // Un texto que no cumple el formato (sin «##», una sección que no existe)
+        // es un rechazo con su corrección, no un fallo del servidor: la IA lo
+        // reenvía bien en segundos, y como error llegaba al móvil cada vez.
+        if (error?.issues) {
+          logger.warn({ licenseId: licencia.id, motivo: error.issues[0]?.message }, 'Capítulo rechazado por el formato del texto');
+        } else {
+          logger.error({ err: error, licenseId: licencia.id }, 'No se pudo guardar el texto del capítulo');
+        }
         // Decirle «guardado» cuando no se guardó sería lo peor que puede pasar
         // aquí: el tesista cerraría la conversación creyendo que su capítulo
         // está a salvo.

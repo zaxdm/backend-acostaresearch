@@ -125,3 +125,9 @@ test('venir del Live con interés conserva el paso 1; precio directo incluye pre
   assert.ok(s.includes('¿Te ayudo con el proceso de compra? 🙌'));
   assert.ok(s.includes('https://youtu.be/omT_c53FQNM'));
 });
+
+test('el prompt deriva a quien pasa el contacto de otra persona y prohíbe hablar de saldos (21-dic-2026)', () => {
+  const texto = sistema({ planes: [], appUrl: 'https://x' });
+  assert.match(texto, /Escribe solo \[\[PERSONA\]\][^\n]*pasa el contacto de otra persona \(«te paso el número», «necesita que lo ayuden»\)[^\n]*pagos, saldos o encargos/);
+  assert.match(texto, /Nunca hables de saldos, remanentes, deudas, devoluciones ni montos de pagos anteriores/);
+});

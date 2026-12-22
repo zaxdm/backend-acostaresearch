@@ -1,5 +1,47 @@
 'use strict';
-function limpiarTexto(texto, appUrl, videosPermitidos = new Set(), { clienteActual = false } = {}) {
+// Montos inventados (21-dic-2026): la IA le dijo a un colaborador «El remanente de $16.30…». Solo se
+// envían los precios del catálogo (soles y USD) y los fijos del prompt: Live S/ 100, pareja S/ 150,
+// Live fuera del Perú S/ 110 y Turnitin S/ 15 o 4.50 USD. Cualquier otro monto pasa al equipo en silencio.
+const MONTOS_FIJOS = [100, 150, 110, 15, 4.5];
+const NUM = String.raw`\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?`;
+const MONEDA_ANTES = new RegExp(String.raw`(?:US\$|USD|U\$S|S\/\.?|\$|€|EUR|PEN)\s*(${NUM})(?![\d.,]*\d)`, 'gi');
+const MONEDA_DESPUES = new RegExp(String.raw`(?<![\d.,])(${NUM})\s*(?:USD|US\$|d[oó]lares?|soles?|euros?|€|PEN)(?![\p{L}])`, 'giu');
+function aNumero(crudo) {
+  const s = crudo.replace(/\s/g, '');
+  const decimal = s.match(/[.,](\d{1,2})$/);
+  const entero = (decimal ? s.slice(0, -decimal[0].length) : s).replace(/[.,]/g, '');
+  return Number(`${entero}.${decimal ? decimal[1] : '0'}`);
+}
+const centimos = (v) => Math.round(v * 100);
+function montosPermitidos(planes = []) {
+  const permitidos = new Set(MONTOS_FIJOS.map(centimos));
+  for (const p of Array.isArray(planes) ? planes : []) {
+    if (Number.isFinite(p?.priceCents)) permitidos.add(Math.round(p.priceCents));
+    if (Number.isFinite(p?.priceUsdCents) && p.priceUsdCents > 0) permitidos.add(Math.round(p.priceUsdCents));
+  }
+  return permitidos;
+}
+/** Montos de dinero del texto que no son precios permitidos («$16.30», «20 soles»…). */
+function montosNoPermitidos(texto = '', planes = []) {
+  const permitidos = montosPermitidos(planes);
+  const sinEnlaces = String(texto).replace(/https?:\/\/\S+/gi, ' ');
+  const hallados = [...sinEnlaces.matchAll(MONEDA_ANTES), ...sinEnlaces.matchAll(MONEDA_DESPUES)].map((m) => m[1]);
+  return hallados.filter((m) => !permitidos.has(centimos(aNumero(m))));
+}
+// Números de terceros (21-dic-2026): «El número +51 947 280 339 necesita que lo ayuden» no lo
+// contesta la IA. Un teléfono es una tira de 9 o más dígitos (con +, espacios, guiones o puntos);
+// el 923 095 940 de Acosta (con o sin +51) no cuenta.
+const YAPE = '923095940';
+function compartenTelefono(texto = '') {
+  return (String(texto).match(/\+?\d[\d\s().-]{7,}\d/g) || []).some((tira) => {
+    const digitos = tira.replace(/\D/g, '');
+    const local = digitos.length === 11 && digitos.startsWith('51') ? digitos.slice(2) : digitos;
+    return local.length >= 9 && local !== YAPE;
+  });
+}
+function limpiarTexto(texto, appUrl, videosPermitidos = new Set(), { clienteActual = false, planes } = {}) {
+  // Con «planes» se revisan los montos: uno inventado no se envía y la conversación pasa al equipo sin texto.
+  if (planes !== undefined && montosNoPermitidos(texto, planes).length) return { texto: '', humano: true, nada: false, montoInventado: true };
   let rechazado = false;
   // Messenger e Instagram no interpretan Markdown: los ** saldrían tal cual.
   const limpio = texto.replace(/\[\[(PERSONA|NADA)\]\]/g, '').replace(/\*\*([^*\n]+)\*\*/g, '$1').replace(/^#{1,6}\s+/gm, '')
@@ -62,4 +104,4 @@ function avisoFijo(e = {}) {
   for (const ch of String(e.comentarioId || e.evento || '')) i = (i * 31 + ch.charCodeAt(0)) % AVISOS.length;
   return AVISOS[i](n);
 }
-module.exports = { limpiarTexto, limpiarAviso, avisoFijo, noNecesitaRespuesta };
+module.exports = { limpiarTexto, limpiarAviso, avisoFijo, noNecesitaRespuesta, compartenTelefono, montosNoPermitidos };

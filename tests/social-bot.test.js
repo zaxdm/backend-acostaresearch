@@ -17,7 +17,7 @@ test('no acepta solicitudes sin secreto, con secreto incorrecto ni en otro forma
   assert.equal(autorizado('correcto', 'correcto'), false);
 });
 
-function preparar({ generar, enabled = true, envExtra = {}, tutoriales = [], fetchVideo = async () => { throw new Error('Fetch de video no simulado'); } } = {}) {
+function preparar({ generar, enabled = true, envExtra = {}, tutoriales = [], planes = [], fetchVideo = async () => { throw new Error('Fetch de video no simulado'); } } = {}) {
   let c; const eventos = new Map(); const pruebas = new Map(); const enlaces = [];
   const db = {
     tutorial: { async findMany({ where }) { assert.equal(where.active, true); return tutoriales.filter((t) => t.active !== false); } },
@@ -53,7 +53,7 @@ function preparar({ generar, enabled = true, envExtra = {}, tutoriales = [], fet
       pideVideo: (texto) => require('../src/modules/social-bot/social.videos').pideVideo(texto),
     },
     '../licensing/license.service': { contratoDelProducto: async () => ({ planId: 'p1' }) },
-    '../asistente/asistente.service': { preciosVigentes: async () => ({ planes: [] }) },
+    '../asistente/asistente.service': { preciosVigentes: async () => ({ planes }) },
   };
   const filename = path.resolve(__dirname, '../src/modules/social-bot/social.service.js');
   const localRequire = require('node:module').createRequire(filename);
@@ -458,4 +458,44 @@ test('comentario: el privado sale sin la etiqueta «Mensaje privado:» y con top
   const r = await p.service.atender({ ...base, tipo: 'comentario', texto: 'Skill' });
   assert.match(r.texto, /^¡Hola! El Método/);
   assert.match(p.pedido().mensajes[0].texto, /máximo 30 palabras/);
+});
+
+// 21-dic-2026: Jonathan (colaborador) escribió «Hola Benicio» y pasó un número; la IA inventó «El remanente de $16.30…».
+test('ráfaga con el número de otra persona: al equipo en silencio y sin llamar a la IA', async () => {
+  const p = preparar({ generar: () => ({ texto: 'El remanente de $16.30 corresponde al saldo que quedó del pago anterior.' }) });
+  const r = await p.service.atender({ ...base, canal: 'whatsapp', contacto: '51900000000', texto: 'El número +51 947 280 339 Necesita que lo ayuden con un trabajo',
+    rafaga: { mensajes: [{ texto: 'Hola Benicio' }, { texto: 'El número +51 947 280 339 Necesita que lo ayuden con un trabajo' }] } });
+  assert.equal(p.llamadas(), 0);
+  assert.equal(r.texto, ''); assert.equal(r.humano, true); assert.equal(r.estado, 'persona');
+  assert.equal(p.c().humano, true);
+  assert.equal(p.c().historial.map((h) => h.rol).join(','), 'usuario,usuario');
+});
+
+const catalogoReal = [{ name: 'Método de Tesis', priceCents: 15900, priceUsdCents: 4630, durationDays: 360 }];
+test('un monto que no está en el catálogo ni en los fijos no se envía y pasa al equipo', async () => {
+  for (const texto of ['El remanente de $16.30 corresponde al saldo que quedó del pago anterior; lo puedes aplicar a cualquier nuevo plan. ¿Te ayudo a elegir uno?',
+    'Te quedan 20 soles a favor.', 'Es S/ 159.90 por 12 meses.']) {
+    const p = preparar({ planes: catalogoReal, generar: () => ({ texto }) });
+    const r = await p.service.atender({ ...base, canal: 'whatsapp', texto: 'Hola, cuánto cuesta el método?' });
+    assert.equal(p.llamadas(), 1);
+    assert.equal(r.texto, '', texto); assert.equal(r.humano, true); assert.equal(r.estado, 'persona');
+    assert.equal(p.c().humano, true);
+    assert.ok(!p.c().historial.some((h) => h.rol === 'asistente'));
+  }
+});
+
+test('precios del catálogo, del Live, de Turnitin y el número de Yape se envían igual', async () => {
+  for (const texto of ['Es S/ 159 por 12 meses. Lo compras en https://example.com/planes 🙌', 'Desde Colombia es S/ 159.00 por 12 meses (46.30 USD).',
+    'El Método de Tesis del Live cuesta S/ 100 por 12 meses. Yapea al 923 095 940 (Benicio Acosta Enriquez).',
+    'El reporte de Turnitin cuesta S/ 15 por revisión; fuera del Perú, unos 4.50 USD.', 'Tienes 20 minutos y hasta 5 consultas, un 20% más rápido.']) {
+    const p = preparar({ planes: catalogoReal, generar: () => ({ texto }) });
+    const r = await p.service.atender({ ...base, canal: 'whatsapp', texto: 'Cuánto cuesta?' });
+    assert.equal(r.texto, texto); assert.equal(r.humano, false);
+  }
+});
+
+test('comentario: el mensaje privado con un monto inventado no sale y no hay aviso público', async () => {
+  const p = preparar({ planes: catalogoReal, generar: () => ({ texto: 'Tienes un saldo de $16.30 a favor.\n[[PUBLICO]] ¡Te escribimos por privado!' }) });
+  const r = await p.service.atender({ ...base, tipo: 'comentario', texto: 'info', publicacion: 'Método de Tesis' });
+  assert.equal(r.texto, ''); assert.equal(r.humano, true); assert.equal(r.publico, '');
 });

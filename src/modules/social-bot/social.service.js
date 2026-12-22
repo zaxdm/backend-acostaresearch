@@ -9,7 +9,7 @@ const asistente = require('../asistente/asistente.service');
 const { crearTopeDiario } = require('../asistente/asistente.tope');
 const { sistema } = require('./social.prompt');
 const { solicitaPrueba } = require('./social.schema');
-const { limpiarTexto, limpiarAviso, noNecesitaRespuesta } = require('./social.text');
+const { limpiarTexto, limpiarAviso, noNecesitaRespuesta, compartenTelefono } = require('./social.text');
 const { crearVideos, pideVideo } = require('./social.videos');
 const { paisDelContacto } = require('./social.pais');
 const videosBot = crearVideos({ listar: () => prisma.tutorial.findMany({
@@ -130,9 +130,12 @@ async function atender(d) {
       const [crudo, publico = ''] = generado.texto.split('[[PUBLICO]]');
       // Gemini a veces rotulaba «Mensaje privado:» (11-dic-2026); eso no se le envía al cliente.
       const privado = crudo.replace(/^\s*\**\s*mensaje privado\s*\**\s*:\s*\**/i, '');
-      const limpio = limpiarTexto(privado, env.APP_URL, videos.permitidos, { clienteActual: videos.clienteActual });
+      const limpio = limpiarTexto(privado, env.APP_URL, videos.permitidos, { clienteActual: videos.clienteActual, planes: planes || [] });
       const humano = !limpio.nada && (limpio.humano || !limpio.texto || generado.texto.includes('[[PERSONA]]'));
       respuesta = resultado(limpio.texto.slice(0, 4000), { humano, estado: 'comentario', publico: humano ? '' : limpiarAviso(publico) });
+    } else if (mensajes.some((m) => compartenTelefono(m.texto))) {
+      // Pasa el número de otra persona («necesita que lo ayuden»): al equipo en silencio, sin gastar IA (21-dic-2026).
+      respuesta = resultado('', { humano: true, estado: 'persona' });
     } else if (mensajes.every((m) => noNecesitaRespuesta(m.texto, ultimoDelBot))) {
       // También antes de aceptar una prueba: un acuse a «envíame tu Word» no la activa.
       respuesta = resultado('', { estado: 'silencio' });
@@ -160,9 +163,9 @@ async function atender(d) {
           : videos.videos[videos.producto] ? `Aquí tienes el video disponible:\n${videos.videos[videos.producto]}`
             : 'Por ahora no tenemos un video disponible de ese producto. ¿En qué te ayudo?'
         : generado.texto;
-      const limpio = limpiarTexto(texto, env.APP_URL, conLive(videos.permitidos), { clienteActual: videos.clienteActual });
+      const limpio = limpiarTexto(texto, env.APP_URL, conLive(videos.permitidos), { clienteActual: videos.clienteActual, planes: planes || [] });
       respuesta = resultado(limpio.texto.slice(0, 4000), { humano: limpio.humano, estado: 'respondido' });
-      // [[NADA]]: no necesita respuesta. Solo [[PERSONA]]: alguien que ya nos conoce; pasa al equipo sin que el bot hable.
+      // [[NADA]]: no necesita respuesta. Solo [[PERSONA]] o un monto inventado: pasa al equipo sin que el bot hable.
       if (limpio.nada) respuesta = resultado('', { estado: 'silencio' });
       else if (!respuesta.texto) respuesta = resultado(limpio.humano ? '' : 'Te paso con una persona del equipo.', { humano: true, estado: 'persona' });
     }
@@ -254,6 +257,7 @@ async function sugerir(conversacionId) {
 AHORA NO HABLAS TÚ CON EL CLIENTE: propones al equipo el mensaje que le enviará. Escribe solo ese mensaje, listo para enviar, con las mismas reglas. Nunca escribas [[NADA]] ni [[PERSONA]].`,
     mensajes: turnos, maxTokens: 600,
   });
+  // Sin freno de montos: es una propuesta que el equipo lee antes de enviar, y puede citar lo que el equipo ya cobró.
   return limpiarTexto(generado.texto, env.APP_URL, conLive(videos.permitidos), { clienteActual: videos.clienteActual }).texto.slice(0, 1000);
 }
 

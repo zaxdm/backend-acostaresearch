@@ -31,6 +31,18 @@ const MAX_MENSAJES = 40;
 const MAX_TOKENS = 8000;
 
 /**
+ * Veces que se reenvía un turno que la API dejó en pausa (`pause_turn`: el
+ * bucle de herramientas del servidor llegó a su límite). Pasado esto, el turno
+ * se entrega como incompleto.
+ */
+const MAX_CONTINUACIONES = 3;
+
+/** Lo que ve el tesista cuando el turno no terminó (`max_tokens` o pausa sin acabar). */
+const AVISO_INCOMPLETA =
+  '⚠️ La respuesta quedó a medias porque era demasiado larga para un solo turno. ' +
+  'Escribe «continúa» y sigo donde lo dejé.';
+
+/**
  * Reglas de la casa, por encima de lo que diga cada skill.
  *
  * Van cortas a propósito: la skill ya trae su método, y este bloque solo fija
@@ -62,13 +74,56 @@ function textoDeLaRespuesta(mensaje) {
     .join('\n\n');
 }
 
-/** Recorta el historial conservando siempre el arranque de la conversación. */
+/** ¿El mensaje lleva algún bloque de este tipo? */
+function tieneBloque(mensaje, tipo) {
+  return Array.isArray(mensaje?.content) && mensaje.content.some((bloque) => bloque?.type === tipo);
+}
+
+/**
+ * Recorta el historial conservando siempre el arranque de la conversación.
+ *
+ * La API pide que el historial empiece por `user`, alterne con `assistant` y
+ * que cada `tool_use` vaya seguido de su `tool_result`. Por eso el arranque se
+ * corta tras una respuesta del asistente que no espere resultado, y la cola
+ * empieza en un mensaje del usuario que no sea un `tool_result` suelto.
+ */
 function recortar(mensajes) {
   if (mensajes.length <= MAX_MENSAJES) return mensajes;
 
   // Los dos primeros turnos fijan el tema y los objetivos: perderlos
   // desorienta a la skill más que perder los del medio.
-  return [...mensajes.slice(0, 4), ...mensajes.slice(-(MAX_MENSAJES - 4))];
+  let finArranque = Math.min(4, mensajes.length);
+  while (
+    finArranque > 0 &&
+    (mensajes[finArranque - 1].role !== 'assistant' ||
+      tieneBloque(mensajes[finArranque - 1], 'tool_use'))
+  ) {
+    finArranque -= 1;
+  }
+  if (mensajes[0]?.role !== 'user') finArranque = 0;
+
+  let inicioCola = Math.max(finArranque, mensajes.length - (MAX_MENSAJES - finArranque));
+  while (
+    inicioCola < mensajes.length &&
+    (mensajes[inicioCola].role !== 'user' || tieneBloque(mensajes[inicioCola], 'tool_result'))
+  ) {
+    inicioCola += 1;
+  }
+
+  return [...mensajes.slice(0, finArranque), ...mensajes.slice(inicioCola)];
+}
+
+/** Suma el consumo de varias vueltas de un mismo turno. */
+function sumarUso(total, uso = {}) {
+  for (const campo of [
+    'input_tokens',
+    'output_tokens',
+    'cache_read_input_tokens',
+    'cache_creation_input_tokens',
+  ]) {
+    total[campo] = (total[campo] ?? 0) + (uso[campo] ?? 0);
+  }
+  return total;
 }
 
 /**
@@ -153,8 +208,10 @@ const skillRunner = {
 
     let texto;
     let uso;
+    let costeUsd;
     let contenidoRespuesta;
     let contenedorNuevo = null;
+    let incompleta = false;
 
     if (env.skillsSimuladas) {
       // Camino de prueba: no sale ninguna petición a Anthropic.
@@ -165,24 +222,51 @@ const skillRunner = {
       });
       texto = fingido.texto;
       uso = fingido.usage;
+      costeUsd = estimarCoste(env.REWRITE_MODEL, uso);
       contenidoRespuesta = [{ type: 'text', text: fingido.texto }];
     } else {
-      const respuesta = await cliente.messages
-        .stream({
-          model: env.REWRITE_MODEL,
-          max_tokens: MAX_TOKENS,
-          system: SISTEMA,
-          // Caché automático: la conversación crece turno a turno y sin esto se
-          // reprocesaría entera cada vez. Es la diferencia entre que el negocio
-          // cierre o no.
-          cache_control: { type: 'ephemeral' },
-          container: construirContenedor(skill, mismoCapitulo ? sesion : null),
-          tools: [{ type: 'code_execution_20250825', name: 'code_execution' }],
-          thinking: { type: 'adaptive' },
-          output_config: { effort: env.REWRITE_EFFORT },
-          messages: mensajes,
-        })
-        .finalMessage();
+      let contenedor = construirContenedor(skill, mismoCapitulo ? sesion : null);
+      let enviados = mensajes;
+      let respuesta;
+      const contenido = [];
+      uso = {};
+      costeUsd = 0;
+
+      // `pause_turn`: el turno sigue abierto. Se reenvía con lo que lleva como
+      // mensaje del asistente, sin nada del usuario detrás, y en el mismo
+      // contenedor. Cada vuelta se paga: el consumo y el coste se suman todos.
+      for (let vuelta = 0; ; vuelta += 1) {
+        respuesta = await cliente.messages
+          .stream({
+            model: env.REWRITE_MODEL,
+            max_tokens: MAX_TOKENS,
+            system: SISTEMA,
+            // Caché automático: la conversación crece turno a turno y sin esto se
+            // reprocesaría entera cada vez. Es la diferencia entre que el negocio
+            // cierre o no.
+            cache_control: { type: 'ephemeral' },
+            container: contenedor,
+            tools: [{ type: 'code_execution_20250825', name: 'code_execution' }],
+            thinking: { type: 'adaptive' },
+            output_config: { effort: env.REWRITE_EFFORT },
+            messages: enviados,
+          })
+          .finalMessage();
+
+        sumarUso(uso, respuesta.usage ?? {});
+        costeUsd += estimarCoste(env.REWRITE_MODEL, respuesta.usage ?? {});
+        contenido.push(...(respuesta.content ?? []));
+        if (respuesta.container) contenedorNuevo = respuesta.container;
+
+        if (respuesta.stop_reason !== 'pause_turn' || vuelta >= MAX_CONTINUACIONES) break;
+
+        // Un solo mensaje del asistente con todo lo acumulado: con dos pausas
+        // seguidas no deben quedar dos `assistant` uno tras otro.
+        enviados = [...mensajes, { role: 'assistant', content: [...contenido] }];
+        if (respuesta.container?.id) {
+          contenedor = { id: respuesta.container.id, skills: contenedor.skills };
+        }
+      }
 
       if (respuesta.stop_reason === 'refusal') {
         throw Object.assign(new Error('El modelo declinó atender esta petición.'), {
@@ -190,13 +274,24 @@ const skillRunner = {
         });
       }
 
-      texto = textoDeLaRespuesta(respuesta);
-      uso = respuesta.usage ?? {};
-      contenidoRespuesta = respuesta.content;
-      contenedorNuevo = respuesta.container ?? null;
-    }
+      texto = textoDeLaRespuesta({ content: contenido });
+      contenidoRespuesta = contenido;
 
-    const costeUsd = estimarCoste(env.REWRITE_MODEL, uso);
+      // Cortada por longitud, o en pausa tras todas las vueltas: no se guarda
+      // como respuesta completa. Al tesista se le entrega lo que hay con el
+      // aviso, y se cobra lo gastado (se pagó a Anthropic igual). En el
+      // historial queda solo el texto con la marca: un bloque de herramienta o
+      // de razonamiento a medias haría fallar el turno siguiente.
+      if (respuesta.stop_reason === 'max_tokens' || respuesta.stop_reason === 'pause_turn') {
+        incompleta = true;
+        logger.warn(
+          { licenseId, skill: skill.code, stopReason: respuesta.stop_reason },
+          'Turno de skill incompleto',
+        );
+        texto = texto ? `${texto}\n\n${AVISO_INCOMPLETA}` : AVISO_INCOMPLETA;
+        contenidoRespuesta = [{ type: 'text', text: texto }];
+      }
+    }
 
     // El historial se guarda con la respuesta ya incorporada, para que el turno
     // siguiente continúe donde este lo dejó.
@@ -245,6 +340,7 @@ const skillRunner = {
       // regalar fracciones en cada llamada.
       costCents: Math.ceil(costeUsd * 100),
       durationMs,
+      incompleta,
     };
   },
 
@@ -257,3 +353,5 @@ const skillRunner = {
 };
 
 module.exports = skillRunner;
+// Para las pruebas.
+module.exports.recortar = recortar;

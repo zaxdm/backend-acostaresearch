@@ -294,12 +294,9 @@ avisa al arrancar. El resto de la API sigue funcionando con normalidad.
 
 ## Pendiente para la siguiente iteración
 
-- Recuperación de contraseña (el modelo `VerificationToken` ya está preparado para
-  añadir el tipo `PASSWORD_RESET`).
 - Dar de alta un dominio propio en Brevo para mejorar la entregabilidad: enviar desde
   una dirección `@gmail.com` a través de un relay ajeno suele acabar en spam, porque
   el SPF de Gmail no autoriza a Brevo.
-- Interfaz del reescritor en Angular y streaming del texto al navegador.
-- Pasarela de pago y licencias, para que la compra deje de ser manual.
-- Tests de integración de los flujos de autenticación.
+- Streaming del texto del reescritor al navegador (la interfaz ya existe).
+- Tests de integración (HTTP) de los flujos de autenticación.
 - Limpieza periódica de refresh tokens revocados y altas pendientes caducadas.

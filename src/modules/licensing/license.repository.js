@@ -502,7 +502,7 @@ const licenseRepository = {
    * Registra la llamada y actualiza los contadores de la licencia.
    *
    * Dos herramientas que terminan a la vez tocan la misma fila de `license`, y
-   * Postgres a veces rechaza una con P2034 (choque de escritura, 22-dic-2026).
+   * MySQL a veces aborta una por bloqueo mutuo y Prisma da P2034 (22-dic-2026).
    * La transacción entera no se aplicó, así que repetirla es seguro.
    */
   async recordUsage(datos) {

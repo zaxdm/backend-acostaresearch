@@ -56,7 +56,7 @@ function sobreSendBill({ usuario, clave, archivo, contenido }) {
     `<wsse:Password>${escaparXml(clave)}</wsse:Password>` +
     '</wsse:UsernameToken></wsse:Security></soapenv:Header>' +
     '<soapenv:Body><ser:sendBill>' +
-    `<fileName>${archivo}</fileName>` +
+    `<fileName>${escaparXml(archivo)}</fileName>` +
     `<contentFile>${contenido}</contentFile>` +
     '</ser:sendBill></soapenv:Body></soapenv:Envelope>'
   );

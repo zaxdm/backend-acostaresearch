@@ -16,6 +16,10 @@ function signAccessToken({ userId, role, email, sessionVersion = 0 }) {
 
 function verifyAccessToken(token) {
   return jwt.verify(token, env.JWT_ACCESS_SECRET, {
+    // Fijar el algoritmo: el secreto es simétrico, así que solo HS256 tiene
+    // sentido. Sin esto, la verificación depende del valor por defecto de la
+    // librería, que un cambio de versión o de tipo de clave podría aflojar.
+    algorithms: ['HS256'],
     issuer: env.JWT_ISSUER,
     audience: env.JWT_AUDIENCE,
   });

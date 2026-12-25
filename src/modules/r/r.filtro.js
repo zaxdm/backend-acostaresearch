@@ -259,7 +259,7 @@ const REGLAS = [
 const RUTA_DE_FUERA = /^\s*(?:\/[A-Za-z._]|~(?:[/\\]|$)|[A-Za-z]:[/\\]|\\\\)|(?:^|[/\\])\.\.(?:[/\\]|$)/;
 
 /** Funciones que buscan otra función por su nombre escrito como texto. */
-const BUSQUEDA_POR_NOMBRE = /\b(?:get0?|mget|match\.fun|getFromNamespace|do\.call|exists)\s*\(/;
+const BUSQUEDA_POR_NOMBRE = /\b(?:get0?|mget|match\.fun|getFromNamespace|getFunction|do\.call|exists)\s*\(/;
 
 /** Lo que no puede salir al juntar los textos de un código que busca por nombre. */
 const NOMBRES_PELIGROSOS = /system|shell|getenv|setenv|internal|\.call|dyn\.load|socket|pipe|download|readlink|quit/i;
@@ -291,15 +291,25 @@ function analizar(codigo) {
     }
 
     if (comilla) {
+      // Un nombre entre comillas invertidas (`system`) es idéntico a escribirlo
+      // desnudo: `system`(x) == system(x). Por eso su contenido se emite a
+      // `limpio` SIN las backticks, para que las REGLAS lo alcancen; un texto
+      // entre comillas normales sigue yendo entero a `limpio` como hasta ahora.
+      const esNombre = comilla === '`';
+      if (c === comilla) {
+        if (!esNombre) {
+          limpio += c;
+          textos.push(actual);
+        }
+        comilla = null;
+        actual = '';
+        continue;
+      }
       limpio += c;
-      if (c === '\\' && i + 1 < codigo.length) {
+      if (c === '\\' && i + 1 < codigo.length && !esNombre) {
         limpio += codigo[i + 1];
         actual += codigo[i + 1];
         i += 1;
-      } else if (c === comilla) {
-        if (comilla !== '`') textos.push(actual);
-        comilla = null;
-        actual = '';
       } else {
         actual += c;
       }
@@ -310,7 +320,11 @@ function analizar(codigo) {
       enComentario = true;
       continue;
     }
-    if (c === '"' || c === "'" || c === '`') comilla = c;
+    if (c === '"' || c === "'" || c === '`') {
+      comilla = c;
+      // No se copia la backtick de apertura, por lo mismo que la de cierre.
+      if (c === '`') continue;
+    }
     limpio += c;
   }
 

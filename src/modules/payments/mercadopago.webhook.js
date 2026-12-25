@@ -35,7 +35,12 @@ const DE_ORDEN = new Set(['order', 'orders_v2']);
  * Sin clave configurada no se comprueba (se acepta y se consulta a la API).
  */
 function firmaValida({ firma, requestId, dataId }) {
-  if (!env.MERCADOPAGO_WEBHOOK_SECRET) return true;
+  // Sin secreto no se puede comprobar la firma. En producción se RECHAZA (falla
+  // cerrado, como Hotmart): antes se aceptaba, y un .env de producción sin el
+  // secreto dejaba el webhook abierto a avisos sin firmar. El arranque en
+  // producción exige el secreto (ver config/env), así que este caso no se da
+  // allí; en desarrollo se acepta para poder probar el webhook sin configurarlo.
+  if (!env.MERCADOPAGO_WEBHOOK_SECRET) return !env.isProduction;
   if (typeof firma !== 'string') return false;
 
   const partes = Object.fromEntries(

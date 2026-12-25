@@ -784,6 +784,14 @@ if (raw.NODE_ENV === 'production') {
         'En producción, systemd (o apagado).',
     );
   }
+  // Con Mercado Pago activo hace falta el secreto del webhook: sin él, el webhook
+  // aceptaría avisos sin firmar (ver modules/payments/mercadopago.webhook).
+  if (/^(APP_USR|TEST)-\S{10,}$/.test(raw.MERCADOPAGO_ACCESS_TOKEN ?? '') && !raw.MERCADOPAGO_WEBHOOK_SECRET) {
+    problemas.push(
+      'MERCADOPAGO_WEBHOOK_SECRET falta y Mercado Pago está activo: el webhook aceptaría avisos sin ' +
+        'firma. Ponlo (Webhooks → Configurar notificaciones) o quita MERCADOPAGO_ACCESS_TOKEN.',
+    );
+  }
 
   if (problemas.length > 0) {
     console.error(`Configuración inválida para producción:\n${problemas.map((p) => `  · ${p}`).join('\n')}`);

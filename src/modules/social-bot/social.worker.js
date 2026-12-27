@@ -33,7 +33,23 @@ function limitarTexto(texto, canal) {
 /** Cola persistente. Solo reintenta envíos rechazados de forma inequívoca.
  * Un envío interrumpido tras llamar a Meta queda INCIERTO para revisión humana.
  */
-function crearWorker({ db, engine, transport, config, ahora = () => new Date(), notificar = async () => {}, esperaMs = ESPERA_RAFAGA_MS }) {
+function crearWorker({ db, engine, transport, config, ahora = () => new Date(), notificar = async () => {}, esperaMs = ESPERA_RAFAGA_MS, transcripciones = null }) {
+  // Lo que se dice en el video del post (27-dic-2026). Nunca bloquea: sin video, el bot responde como antes.
+  async function contextoVideo(c, e, publicacion, comentarioDelCliente) {
+    if (!transcripciones || e.canal !== 'facebook') return {};
+    try {
+      if (comentarioDelCliente) {
+        const video = await transcripciones.delPost(e.postId, config(e.canal), publicacion);
+        return video ? { video } : {};
+      }
+      if (e.tipo !== 'privado' || !c.publicacionId) return {};
+      const p = await transcripciones.guardado(c.publicacionId);
+      return p ? { ...(p.publicacion ? { publicacion: p.publicacion } : {}), ...(p.video ? { video: p.video } : {}) } : {};
+    } catch {
+      return {};
+    }
+  }
+
   async function recibir(eventos) {
     for (const e of eventos) {
       const clave = hash(e.canal, e.cuenta, e.evento);
@@ -46,8 +62,16 @@ function crearWorker({ db, engine, transport, config, ahora = () => new Date(), 
             // `previo`: la respuesta privada a su comentario (sondeo de Messenger), para que el bot sepa qué se le dijo.
             create: { clave: identidad, canal: e.canal, cuenta: e.cuenta, contacto: e.contacto, nombre: !e.eco ? nombrePerfil(e.nombre) : '', historial: e.previo ? [{ rol: 'asistente', texto: String(e.previo).slice(0, 4000) }] : [] },
           });
+          // El Messenger que sigue a un comentario: la respuesta privada es el envío del trabajo de ese
+          // comentario (mismo ID de Meta o mismo texto), y su evento dice de qué post viene.
+          let publicacionId;
+          if (transcripciones && e.previo && !c.publicacionId) {
+            const origen = (e.previoId && await tx.socialTrabajo.findFirst({ where: { metaId: e.previoId, autor: 'CLIENTE' } }))
+              || await tx.socialTrabajo.findFirst({ where: { respuesta: String(e.previo).slice(0, 4000), autor: 'CLIENTE' }, orderBy: [{ createdAt: 'desc' }] });
+            if (/^\d+(?:_\d+)?$/.test(String(origen?.evento?.postId || ''))) publicacionId = origen.evento.postId;
+          }
           // Serializa recepción y reclamación en la misma fila antes de buscar la ráfaga.
-          c = await tx.socialConversacion.update({ where: { id: c.id }, data: { ultimoMensajeAt: ahora() } });
+          c = await tx.socialConversacion.update({ where: { id: c.id }, data: { ultimoMensajeAt: ahora(), ...(publicacionId ? { publicacionId } : {}) } });
           // El eco de un envío propio no debe pausar el bot. Puede llegar antes de guardar su ID.
           const propio = e.eco && await tx.socialTrabajo.findFirst({ where: {
             conversacionId: c.id, OR: [{ metaId: e.evento }, { estado: 'ENVIANDO', OR: [{ respuesta: e.texto }, { autor: 'ADMIN', texto: e.texto }] }],
@@ -209,7 +233,8 @@ function crearWorker({ db, engine, transport, config, ahora = () => new Date(), 
           return await finalizar(t, 'HUMANO', 'Contacto guardado en la agenda: el bot no responde.');
         }
         const publicacion = comentarioDelCliente && transport.publicacion ? await transport.publicacion(e, config(e.canal)) : '';
-        const r = await engine.atender({ ...e, ...(publicacion ? { publicacion } : {}), accion: e.tipo === 'privado' && solicitaPrueba(e.texto) ? 'prueba' : 'responder' });
+        const deVideo = await contextoVideo(c, e, publicacion, comentarioDelCliente);
+        const r = await engine.atender({ ...e, ...deVideo, ...(publicacion ? { publicacion } : {}), accion: e.tipo === 'privado' && solicitaPrueba(e.texto) ? 'prueba' : 'responder' });
         historialGuardado = r.historialGuardado === true;
         if (!r.texto) return await finalizar(t, r.humano || r.estado === 'apagado' ? 'HUMANO' : 'IGNORADO');
         if (comentarioDelCliente && r.humano) return await finalizar(t, 'HUMANO', 'Comentario para revisar por el equipo.');

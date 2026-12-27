@@ -499,3 +499,16 @@ test('comentario: el mensaje privado con un monto inventado no sale y no hay avi
   const r = await p.service.atender({ ...base, tipo: 'comentario', texto: 'info', publicacion: 'Método de Tesis' });
   assert.equal(r.texto, ''); assert.equal(r.humano, true); assert.equal(r.publico, '');
 });
+
+test('el pedido del comentario lleva lo que se dice en el video y pide responder según él', () => {
+  const { pedidoComentario } = preparar().service;
+  const texto = pedidoComentario({ texto: '¿Sirve con Word?', publicacion: 'Comenta SKILL', video: 'Te enseño a bajar la IA de Turnitin en Word' });
+  assert.match(texto, /En el video de esa publicación se dice/); assert.match(texto, /bajar la IA de Turnitin en Word/); assert.match(texto, /sin inventar/);
+  assert.doesNotMatch(pedidoComentario({ texto: 'SKILL', publicacion: 'Comenta SKILL' }), /En el video/);
+});
+
+test('las instrucciones del Messenger llevan la publicación y su video solo si existen', () => {
+  const con = sistema({ planes: [], appUrl: 'https://x.com', publicacion: 'Comenta SKILL', video: 'Te enseño a bajar la IA' });
+  assert.match(con, /llegó comentando esta publicación/); assert.match(con, /Te enseño a bajar la IA/);
+  assert.doesNotMatch(sistema({ planes: [], appUrl: 'https://x.com' }), /llegó comentando/);
+});

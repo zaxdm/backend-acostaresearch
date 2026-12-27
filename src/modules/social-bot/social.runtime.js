@@ -5,13 +5,16 @@ const db = require('../../lib/prisma');
 const engine = require('./social.service');
 const transport = require('./social.meta');
 const { crearWorker } = require('./social.worker');
+const { crearTranscripciones } = require('./social.transcripcion');
 const push = require('./social.push');
 const ids = () => ({ facebookPageId: env.SOCIAL_META_FACEBOOK_PAGE_ID, instagramAccountId: env.SOCIAL_META_INSTAGRAM_ID, whatsappPhoneNumberId: env.SOCIAL_META_WHATSAPP_ID });
 const config = (canal) => ({
   token: canal === 'whatsapp' ? env.SOCIAL_META_WHATSAPP_TOKEN : env.SOCIAL_META_PAGE_TOKEN,
   version: env.SOCIAL_META_API_VERSION, facebookPageId: env.SOCIAL_META_FACEBOOK_PAGE_ID,
 });
-const worker = crearWorker({ db, engine, transport, config, notificar: push.encolar, esperaMs: env.SOCIAL_BOT_ESPERA_MS });
+const transcripciones = env.SOCIAL_BOT_TRANSCRIBIR && env.GROQ_API_KEY
+  ? crearTranscripciones({ db, transport, clave: env.GROQ_API_KEY, modelo: env.SOCIAL_BOT_WHISPER_MODEL, log: (datos, msg) => logger.warn(datos, msg) }) : null;
+const worker = crearWorker({ db, engine, transport, config, notificar: push.encolar, esperaMs: env.SOCIAL_BOT_ESPERA_MS, transcripciones });
 async function recibir(cuerpo) {
   const eventos = transport.extraerEventos(cuerpo, ids());
   await worker.recibir(eventos);

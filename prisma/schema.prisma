@@ -69,6 +69,8 @@ model SocialConversacion {
   resultado String? @db.VarChar(12)
   resultadoProducto String? @db.VarChar(40)
   resultadoAt DateTime? @db.DateTime(3)
+  /// Post de Facebook cuyo comentario abrió este Messenger: el bot sigue sabiendo de qué video viene.
+  publicacionId String? @db.VarChar(150)
   trabajos SocialTrabajo[]
   @@index([ultimoMensajeAt])
   @@index([canal, ultimoMensajeAt, id])
@@ -114,6 +116,20 @@ model SocialContactoGuardado {
   nombre String @default("") @db.VarChar(120)
   updatedAt DateTime @updatedAt @db.DateTime(3)
   @@id([cuenta, contacto])
+}
+
+/// Lo que se dice en el video de cada post de Facebook comentado, transcrito una sola vez con
+/// Whisper de Groq para que el bot responda según el video (27-dic-2026).
+/// estado: LISTO, SIN_VIDEO, LARGO (más de 10 min) o ERROR (se reintenta pasada una hora, hasta 3 veces).
+model SocialPublicacion {
+  postId String @id @db.VarChar(150)
+  texto String? @db.Text
+  transcripcion String? @db.Text
+  estado String @db.VarChar(12)
+  error String? @db.VarChar(300)
+  intentos Int @default(0)
+  createdAt DateTime @default(now()) @db.DateTime(3)
+  updatedAt DateTime @updatedAt @db.DateTime(3)
 }
 
 model SocialPrueba {

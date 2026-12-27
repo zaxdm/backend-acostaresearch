@@ -30,6 +30,9 @@ const schema = z.object({
   // Leer por la API los comentarios de Facebook que el webhook no trae (acceso estándar de Meta).
   SOCIAL_FB_SONDEO: booleanish.default('true'),
   SOCIAL_FB_SONDEO_MESSENGER: booleanish.default('true'),
+  // Transcribir con Whisper de Groq (GROQ_API_KEY) el video del post comentado, una vez por post (27-dic-2026).
+  SOCIAL_BOT_TRANSCRIBIR: booleanish.default('true'),
+  SOCIAL_BOT_WHISPER_MODEL: z.string().default('whisper-large-v3-turbo'),
   SOCIAL_META_APP_SECRET: vacioComoAusente(z.string().min(16)),
   SOCIAL_META_VERIFY_TOKEN: vacioComoAusente(z.string().min(16)),
   SOCIAL_META_FACEBOOK_PAGE_ID: vacioComoAusente(z.string().regex(/^\d+$/)),

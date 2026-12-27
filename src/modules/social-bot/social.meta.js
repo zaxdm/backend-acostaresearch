@@ -299,6 +299,29 @@ async function publicacion(evento, { token, version = 'v25.0', fetchImpl = fetch
 }
 
 /**
+ * El video de un post de Facebook (reel o video subido), para transcribir qué se dice en él.
+ * Devuelve `null` si el post no tiene video; si Meta falla, lanza MetaError para reintentar después.
+ */
+async function videoDelPost(postId, { token, version = 'v25.0', fetchImpl = fetch, timeoutMs = 10000 } = {}) {
+  if (!token || typeof postId !== 'string' || !/^\d+(?:_\d+)?$/.test(postId) || !/^v\d+\.\d+$/.test(version)) return null;
+  const pedir = async (id, campos) => {
+    const response = await fetchImpl(`${GRAPH}/${version}/${id}?fields=${encodeURIComponent(campos)}`, {
+      headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(timeoutMs),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new MetaError(body?.error?.message || 'Meta no devolvió el video.', { status: response.status, code: body?.error?.code ?? null });
+    return body;
+  };
+  const post = await pedir(postId, 'attachments{media_type,target{id},subattachments{media_type,target{id}}}');
+  const adjuntos = lista(post?.attachments?.data).flatMap((a) => [a, ...lista(a?.subattachments?.data)]);
+  const id = cadena(adjuntos.find((a) => a?.media_type === 'video' && /^\d+$/.test(cadena(a?.target?.id)))?.target?.id);
+  if (!id) return null;
+  const video = await pedir(id, 'source,length');
+  const url = cadena(video?.source);
+  return /^https:\/\//.test(url) ? { id, url, segundos: Number(video?.length) || 0 } : null;
+}
+
+/**
  * Comentarios recientes de la página de Facebook, leídos por la API. Con acceso estándar Meta no
  * manda el webhook `feed` de quien no tiene rol en la app (ni dice quién comentó), así que se
  * revisan los últimos posts. El evento usa la misma clave que el webhook (`comment-<id>`): si un
@@ -369,6 +392,8 @@ async function mensajesRecientes({ token, version = 'v25.0', facebookPageId, des
     // La nota «Estás respondiendo el comentario…» sale en el mismo segundo que la respuesta privada.
     const delComentario = (x) => privadas.some((p) => Math.abs(p.at - x.at) < 5000);
     const previo = cadena(privadas[0]?.m?.message).trim();
+    // Su ID es el `metaId` del comentario contestado: con él se sabe de qué publicación (y video) viene.
+    const previoId = cadena(privadas[0]?.m?.id);
     const delCliente = [];
     for (const x of mensajes) {
       if (x.propio) {
@@ -384,7 +409,7 @@ async function mensajesRecientes({ token, version = 'v25.0', facebookPageId, des
       eventos.push({
         canal: 'facebook', cuenta: pagina, contacto, evento: cadena(x.m.id), texto: cadena(x.m.message).trim(),
         nombre: cadena(x.m.from?.name), tipo: 'privado', eco: false, timestamp: new Date(x.at).toISOString(),
-        ...(previo ? { previo } : {}),
+        ...(previo ? { previo, ...(previoId ? { previoId } : {}) } : {}),
       });
     }
   }
@@ -511,4 +536,4 @@ async function enviarPlantilla(evento, { nombre, idioma, variables = [] }, opcio
   return metaId;
 }
 
-module.exports = { enviarArchivo, plantillas, enviarPlantilla, tipoDeMime, descargarMedia, firmaValida, extraerEventos, extraerContactos, enviar, publicacion, comentariosRecientes, mensajesRecientes, MetaError, MAX_TEXT, ventanaAbierta };
+module.exports = { enviarArchivo, plantillas, enviarPlantilla, tipoDeMime, descargarMedia, firmaValida, extraerEventos, extraerContactos, enviar, publicacion, videoDelPost, comentariosRecientes, mensajesRecientes, MetaError, MAX_TEXT, ventanaAbierta };

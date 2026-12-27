@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
-const { firmaValida, extraerEventos, enviar, MetaError, ventanaAbierta, publicacion, comentariosRecientes, mensajesRecientes } = require('../src/modules/social-bot/social.meta');
+const { firmaValida, extraerEventos, enviar, MetaError, ventanaAbierta, publicacion, videoDelPost, comentariosRecientes, mensajesRecientes } = require('../src/modules/social-bot/social.meta');
 
 const config = { facebookPageId: '111', instagramAccountId: '222', whatsappPhoneNumberId: '333' };
 const tiempo = 1794680000000;
@@ -206,6 +206,7 @@ test('Messenger: lo que el cliente escribe tras la respuesta privada se atiende,
   assert.deepEqual(ev.map((e) => e.evento), ['m_1', 'm_2']);
   assert.equal(ev[0].contacto, '77'); assert.equal(ev[0].tipo, 'privado'); assert.equal(ev[0].eco, false); assert.equal(ev[0].canal, 'facebook');
   assert.equal(ev[0].previo, 'El Método de Tesis te guía…'); assert.equal(ev[0].timestamp, '2026-11-23T12:11:15.000Z');
+  assert.equal(ev[0].previoId, 'm_priv');
 });
 
 test('Messenger: con el mid como clave, el mismo mensaje por webhook y por sondeo es el mismo evento', async () => {
@@ -396,4 +397,22 @@ test('WhatsApp conserva from numérico y la clave de conversación aunque tambi�
   }), config);
   assert.equal(eco.contacto, antes.contacto);
   assert.equal(eco.eco, true);
+});
+
+test('videoDelPost: encuentra el video del reel y su dirección temporal', async () => {
+  const urls = [];
+  const fetchImpl = async (url) => {
+    urls.push(url);
+    if (url.includes('/111_222?')) return ok({ attachments: { data: [{ media_type: 'photo', target: { id: '9' } }, { media_type: 'video', target: { id: '555' } }] } });
+    return ok({ source: 'https://video.fbcdn.net/v.mp4', length: 58.3 });
+  };
+  assert.deepEqual(await videoDelPost('111_222', { token: 't', fetchImpl }), { id: '555', url: 'https://video.fbcdn.net/v.mp4', segundos: 58.3 });
+  assert.match(urls[0], /\/111_222\?fields=attachments/); assert.match(urls[1], /\/555\?fields=source%2Clength$/);
+});
+
+test('videoDelPost: sin video devuelve null, con error de Meta lanza y no acepta IDs raros', async () => {
+  assert.equal(await videoDelPost('111_222', { token: 't', fetchImpl: async () => ok({ attachments: { data: [{ media_type: 'photo', target: { id: '9' } }] } }) }), null);
+  assert.equal(await videoDelPost('111_222', { token: 't', fetchImpl: async () => ok({}) }), null);
+  await assert.rejects(videoDelPost('111_222', { token: 't', fetchImpl: async () => ({ ok: false, status: 400, json: async () => ({ error: { message: 'Sin permiso', code: 10 } }) }) }), /Sin permiso/);
+  assert.equal(await videoDelPost('../x', { token: 't', fetchImpl: async () => { throw new Error('no debe llamar'); } }), null);
 });

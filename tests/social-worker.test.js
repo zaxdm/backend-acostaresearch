@@ -45,7 +45,7 @@ function aplicar(registro, data) {
       ? (registro[key] || 0) + value.increment : copy(value);
   }
 }
-function preparar({ enviar, pensar, generar, clienteAt = NOW, humano = false, motorReal = false, esperaMs = 20000 } = {}) {
+function preparar({ enviar, pensar, generar, clienteAt = NOW, humano = false, motorReal = false, esperaMs = 20000, transcripciones = null } = {}) {
   let reloj = new Date(NOW);
   const conversaciones = [{
     id: 'c1', clave: 'contacto', canal: 'instagram', cuenta: 'ig1', contacto: 'persona1',
@@ -107,7 +107,7 @@ function preparar({ enviar, pensar, generar, clienteAt = NOW, humano = false, mo
     motor = module.exports;
   }
   const worker = crearWorker({
-    db, config: () => ({ token: 'falso' }), ahora: () => new Date(reloj), esperaMs,
+    db, config: () => ({ token: 'falso' }), ahora: () => new Date(reloj), esperaMs, transcripciones,
     transport: { async enviar(e, texto) { envios++; return enviar ? enviar(e, texto) : 'meta1'; } },
     engine: { async atender(e) { pensamientos++; return motor ? motor.atender(e) : pensar ? pensar(e, conversaciones[0]) : { texto: 'Respuesta de prueba' }; } },
   });
@@ -531,4 +531,50 @@ test('la espera es configurable y no agrupa clientes ni canales distintos', asyn
   await p.recibir('¿Precio?', { canal: 'facebook' });
   await p.worker.pasar(); assert.equal(p.envios(), 0);
   p.avanzar(3000); await p.worker.pasar(); assert.equal(p.envios(), 3);
+});
+
+// Video de la publicación (27-dic-2026).
+test('comentario de Facebook: el motor recibe lo que se dice en el video del post', async () => {
+  const pedidos = [];
+  const transcripciones = { delPost: async (postId) => (postId === '111_222' ? 'En este video te enseño a bajar la IA de Turnitin' : ''), guardado: async () => null };
+  const p = preparar({ transcripciones, pensar: (e) => { pedidos.push(e); return { texto: 'Info' }; } });
+  comentarioDe(p);
+  Object.assign(p.trabajo.evento, { canal: 'facebook', postId: '111_222' });
+  await p.worker.procesar(copy(p.trabajo), p.lock());
+  assert.equal(pedidos[0].video, 'En este video te enseño a bajar la IA de Turnitin');
+  assert.equal(p.trabajo.estado, 'ENVIADO');
+});
+
+test('comentario: si transcribir falla, responde igual sin el video', async () => {
+  const pedidos = [];
+  const transcripciones = { delPost: async () => { throw new Error('base caída'); }, guardado: async () => null };
+  const p = preparar({ transcripciones, pensar: (e) => { pedidos.push(e); return { texto: 'Info' }; } });
+  comentarioDe(p);
+  Object.assign(p.trabajo.evento, { canal: 'facebook', postId: '111_222' });
+  await p.worker.procesar(copy(p.trabajo), p.lock());
+  assert.equal(pedidos[0].video, undefined);
+  assert.equal(p.trabajo.estado, 'ENVIADO');
+});
+
+test('Messenger tras un comentario: se enlaza con su post y el bot recibe el video', async () => {
+  const pedidos = [];
+  const transcripciones = { delPost: async () => '', guardado: async (id) => (id === '111_222' ? { publicacion: 'Comenta SKILL', video: 'Te enseño a bajar la IA' } : null) };
+  const p = preparar({ transcripciones, pensar: (e) => { pedidos.push(e); return { texto: 'Claro' }; } });
+  p.trabajos.push({ id: 't0', clave: 'k0', conversacionId: 'c0', autor: 'CLIENTE', estado: 'ENVIADO', metaId: 'm_priv', respuesta: 'Hola, el Humanizador…', evento: { tipo: 'comentario', postId: '111_222' }, createdAt: NOW });
+  await p.worker.recibir([{ canal: 'facebook', cuenta: 'fb1', contacto: 'psid9', evento: 'm_9', tipo: 'privado', texto: '¿Y sirve con Word?', timestamp: NOW.toISOString(), eco: false, previo: 'Hola, el Humanizador…', previoId: 'm_priv' }]);
+  const c = p.conversaciones.find((r) => r.contacto === 'psid9');
+  assert.equal(c.publicacionId, '111_222');
+  const t = p.trabajos.find((x) => x.conversacionId === c.id && x.estado === 'PENDIENTE');
+  Object.assign(c, { queueLease: 'lease9', queueUntil: new Date(NOW.getTime() + 60000), ultimoDelClienteAt: NOW });
+  await p.worker.procesar(copy(t), { lease: 'lease9', c: copy(c) });
+  assert.equal(pedidos[0].video, 'Te enseño a bajar la IA');
+  assert.equal(pedidos[0].publicacion, 'Comenta SKILL');
+});
+
+test('Messenger tras un comentario: sin ID de Meta se enlaza por el texto de la respuesta privada', async () => {
+  const transcripciones = { delPost: async () => '', guardado: async () => null };
+  const p = preparar({ transcripciones });
+  p.trabajos.push({ id: 't0', clave: 'k0', conversacionId: 'c0', autor: 'CLIENTE', estado: 'ENVIADO', metaId: null, respuesta: 'Hola, el Método…', evento: { tipo: 'comentario', postId: '333_444' }, createdAt: NOW });
+  await p.worker.recibir([{ canal: 'facebook', cuenta: 'fb1', contacto: 'psid8', evento: 'm_8', tipo: 'privado', texto: 'Precio', timestamp: NOW.toISOString(), eco: false, previo: 'Hola, el Método…' }]);
+  assert.equal(p.conversaciones.find((r) => r.contacto === 'psid8').publicacionId, '333_444');
 });

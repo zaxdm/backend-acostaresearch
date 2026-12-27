@@ -266,8 +266,8 @@ test('reintentar un evento devuelve la misma respuesta sin volver a llamar a IA'
 });
 test('la prueba requiere solicitud explícita y se entrega una sola vez por contacto', async () => {
   const p = preparar();
-  await assert.rejects(p.service.atender({ ...base, accion: 'prueba' }), /solicitar/);
-  const d = { ...base, accion: 'prueba', texto: 'Quiero probar gratis' };
+  await assert.rejects(p.service.atender({ ...base, canal: 'whatsapp', accion: 'prueba' }), /solicitar/);
+  const d = { ...base, canal: 'whatsapp', accion: 'prueba', texto: 'Quiero probar gratis' };
   const a = await p.service.atender(d);
   const b = await p.service.atender({ ...d, evento: 'e2' });
   assert.equal(a.pruebaUrl, b.pruebaUrl); assert.equal(p.enlaces.length, 1);
@@ -275,7 +275,7 @@ test('la prueba requiere solicitud explícita y se entrega una sola vez por cont
   assert.equal(p.enlaces[0].callsPerDay, 5);
 });
 test('una prueba vencida no genera un enlace nuevo', async () => {
-  const p = preparar(); const d = { ...base, accion: 'prueba', texto: 'Prueba gratis' };
+  const p = preparar(); const d = { ...base, canal: 'whatsapp', accion: 'prueba', texto: 'Prueba gratis' };
   await p.service.atender(d);
   for (const prueba of p.pruebas.values()) prueba.expiresAt = new Date(0);
   const b = await p.service.atender({ ...d, evento: 'e2' });
@@ -511,4 +511,26 @@ test('las instrucciones del Messenger llevan la publicación y su video solo si 
   const con = sistema({ planes: [], appUrl: 'https://x.com', publicacion: 'Comenta SKILL', video: 'Te enseño a bajar la IA' });
   assert.match(con, /llegó comentando esta publicación/); assert.match(con, /Te enseño a bajar la IA/);
   assert.doesNotMatch(sistema({ planes: [], appUrl: 'https://x.com' }), /llegó comentando/);
+});
+
+// Pruebas gratis solo por WhatsApp (27-dic-2026).
+test('Messenger: quien pide la prueba gratis recibe el enlace de WhatsApp y no se crea ninguna prueba', async () => {
+  const p = preparar({ generar: () => ({ texto: 'La prueba gratis la damos por WhatsApp: escríbenos «Quiero probar gratis» en https://wa.me/51923095940 🙌' }) });
+  const r = await p.service.atender({ ...base, canal: 'facebook', accion: 'prueba', texto: 'Quiero probar gratis' });
+  assert.equal(p.enlaces.length, 0); assert.equal(r.humano, false);
+  assert.match(r.texto, /https:\/\/wa\.me\/51923095940/);
+  assert.match(p.pedido().sistema, /solo por WhatsApp/); assert.doesNotMatch(p.pedido().sistema, /se la activamos al momento/);
+});
+test('WhatsApp no recibe la regla de derivar ni deja pasar el enlace de WhatsApp', async () => {
+  const p = preparar({ generar: () => ({ texto: 'Escríbenos a https://wa.me/51923095940' }) });
+  const r = await p.service.atender({ ...base, canal: 'whatsapp', texto: '¿Cómo funciona?' });
+  assert.doesNotMatch(p.pedido().sistema, /solo por WhatsApp/);
+  assert.doesNotMatch(r.texto, /wa\.me/);
+});
+test('comentario: nunca menciona pruebas, aunque el video las prometa', async () => {
+  const p = preparar();
+  await p.service.atender({ ...base, canal: 'facebook', tipo: 'comentario', texto: 'humanizador', video: 'Comenta humanizador para enviarte una prueba gratis' });
+  assert.match(p.pedido().sistema, /en los comentarios no existen/);
+  assert.doesNotMatch(p.pedido().sistema, /el equipo le escribe por aquí y termina con \[\[PERSONA\]\]/);
+  assert.equal(p.enlaces.length, 0);
 });

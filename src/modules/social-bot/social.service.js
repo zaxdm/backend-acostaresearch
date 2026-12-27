@@ -7,7 +7,7 @@ const { generarConRespaldo } = require('../../lib/gemini');
 const { contratoDelProducto } = require('../licensing/license.service');
 const asistente = require('../asistente/asistente.service');
 const { crearTopeDiario } = require('../asistente/asistente.tope');
-const { sistema } = require('./social.prompt');
+const { sistema, WHATSAPP_PRUEBAS } = require('./social.prompt');
 const { solicitaPrueba } = require('./social.schema');
 const { limpiarTexto, limpiarAviso, noNecesitaRespuesta, compartenTelefono } = require('./social.text');
 const { crearVideos, pideVideo } = require('./social.videos');
@@ -127,7 +127,7 @@ async function atender(d) {
       const videos = await videosBot.paraContexto([{ rol: 'asistente', texto: [d.publicacion, d.video].filter(Boolean).join('\n') }, ...actual.historial, { rol: 'usuario', texto: d.texto }]);
       const generado = await generarConRespaldo({
         modelos: modelosDelBot(), clave: env.SOCIAL_BOT_API_KEY, claveAnthropic: env.SOCIAL_BOT_ANTHROPIC_KEY,
-        sistema: sistema({ planes, appUrl: env.APP_URL, pruebas: false, videos: videos.videos, nombre: actual.nombre }),
+        sistema: sistema({ planes, appUrl: env.APP_URL, pruebas: false, pruebasEn: 'comentario', videos: videos.videos, nombre: actual.nombre }),
         mensajes: [...actual.historial, { rol: 'usuario', texto: pedidoComentario(d, videos.clienteActual) }], maxTokens: 600,
       });
       const [crudo, publico = ''] = generado.texto.split('[[PUBLICO]]');
@@ -143,7 +143,8 @@ async function atender(d) {
       // También antes de aceptar una prueba: un acuse a «envíame tu Word» no la activa.
       respuesta = resultado('', { estado: 'silencio' });
     // Sin producto de prueba configurado, quien la pide recibe respuesta normal y pasa al equipo (11-dic-2026).
-    } else if (productosDePrueba() && (d.accion === 'prueba' || (d.rafaga && solicitaPrueba(textoRafaga)) || aceptaInvitacion(actual.historial, textoRafaga))) {
+    // La prueba gratis solo se entrega por WhatsApp; en Messenger e Instagram se deriva allí (27-dic-2026).
+    } else if (d.canal === 'whatsapp' && productosDePrueba() && (d.accion === 'prueba' || (d.rafaga && solicitaPrueba(textoRafaga)) || aceptaInvitacion(actual.historial, textoRafaga))) {
       if (!solicitaPrueba(textoRafaga) && !aceptaInvitacion(actual.historial, textoRafaga)) throw new ValidationError('La persona debe solicitar la prueba explícitamente.');
       prueba = productoDePrueba(actual.historial, textoRafaga);
       if (!prueba) throw new ConflictError('No hay un producto de prueba configurado.');
@@ -156,7 +157,7 @@ async function atender(d) {
       const videos = await videosBot.paraContexto([...actual.historial, ...turnos]);
       const generado = await generarConRespaldo({
         modelos: modelosDelBot(), clave: env.SOCIAL_BOT_API_KEY, claveAnthropic: env.SOCIAL_BOT_ANTHROPIC_KEY,
-        sistema: sistema({ planes, appUrl: env.APP_URL, pruebas: Boolean(env.SOCIAL_BOT_TRIAL_PRODUCT), videos: videos.videos, nombre: actual.nombre, ...datosPais(actual), publicacion: d.publicacion, video: d.video }),
+        sistema: sistema({ planes, appUrl: env.APP_URL, pruebas: Boolean(env.SOCIAL_BOT_TRIAL_PRODUCT), pruebasEn: d.canal === 'whatsapp' ? '' : 'derivar', videos: videos.videos, nombre: actual.nombre, ...datosPais(actual), publicacion: d.publicacion, video: d.video }),
         mensajes: [...actual.historial, ...turnos], maxTokens: 600,
       });
       // El modelo nunca puede entregar por su cuenta un enlace de prueba.
@@ -166,7 +167,8 @@ async function atender(d) {
           : videos.videos[videos.producto] ? `Aquí tienes el video disponible:\n${videos.videos[videos.producto]}`
             : 'Por ahora no tenemos un video disponible de ese producto. ¿En qué te ayudo?'
         : generado.texto;
-      const limpio = limpiarTexto(texto, env.APP_URL, conLive(videos.permitidos), { clienteActual: videos.clienteActual, planes: planes || [] });
+      const permitidos = d.canal === 'whatsapp' ? conLive(videos.permitidos) : new Set([...conLive(videos.permitidos), WHATSAPP_PRUEBAS]);
+      const limpio = limpiarTexto(texto, env.APP_URL, permitidos, { clienteActual: videos.clienteActual, planes: planes || [] });
       respuesta = resultado(limpio.texto.slice(0, 4000), { humano: limpio.humano, estado: 'respondido' });
       // [[NADA]]: no necesita respuesta. Solo [[PERSONA]] o un monto inventado: pasa al equipo sin que el bot hable.
       if (limpio.nada) respuesta = resultado('', { estado: 'silencio' });
